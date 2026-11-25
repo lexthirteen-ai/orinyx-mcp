@@ -11,6 +11,9 @@ All notable changes to this project are recorded here. The format is based on
   commands now use the default API, `https://orinyx-api.fly.dev`, as a saved login already did.
   Before, they stopped with `Set ORINYX_API_URL and ORINYX_API_KEY in the environment.`, which
   did not match the MCP Registry entry's note that the URL can be left unset.
+- A not-verified (abstain) row now shows its citation when the API returns one, in the MCP
+  table and in the `orinyx` commands' plain text. Before, it showed its reason without the
+  source. The row is still not verified; the citation names the source behind the reason.
 
 ## [0.1.6] - 2026-11-23
 
