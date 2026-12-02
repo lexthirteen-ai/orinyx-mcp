@@ -1,21 +1,22 @@
 # Quickstart
 
-Connect an agent to Orinyx, run a first check, add it to CI, and sit an exam. Synthetic data
-only throughout: never real patient records, names, dates or record numbers.
+Without an account, you can read a [captured synthetic result](../examples/first-run/expected/clean.txt)
+or [install the CLI](../README.md#install-from-pypi) and run `orinyx --help`.
+To run a live check, sign in to the hosted connector below or use
+[`orinyx login`](../README.md#cli-login) on a computer with a browser and an unlocked
+macOS Keychain or Linux Secret Service. Use synthetic test data only.
 
-For the hosted connector, the self-serve path, you need an Orinyx account and no key;
-[First run](#first-run) starts with signing up. Local CLI and stdio also support
-[`orinyx login`](../README.md#cli-login): browser sign-in,
-secure OS storage, verification and Arena access according to account permissions, no exams.
-CI and explicit key-based use need an Orinyx API URL and a key (`ork_live_...`) issued through the
-[self-serve API](../README.md#get-an-api-key) or an operator. PyPI and `uvx` installation
-instructions are in the [README](../README.md#install-from-pypi).
+Self-serve keys and CLI or CI verification paths that require a new key are **coming soon**.
+The [CI recipe](#ci-recipe) applies if you already have a verification key issued by Orinyx.
 
 ## First run
 
-Nothing to install: this uses the hosted connector.
+Use an MCP client that supports remote connectors and OAuth, such as Claude Code.
+The hosted connector returns the result in your client. For shell exit codes,
+use the [CLI](#check-from-the-shell).
 
-1. **Sign up** at [orinyx.io/developers](https://orinyx.io/developers).
+1. **Sign up** for a developer account at [orinyx.io/developers](https://orinyx.io/developers).
+   Beta signup is open to developers in the United States.
 2. **Open the welcome email** and follow its link to set your password. The link can be used
    once. If the email has not arrived after 10 minutes, contact [hello@orinyx.io](mailto:hello@orinyx.io).
 3. **Add the connector** `https://orinyx-mcp.fly.dev/mcp` in your client (steps for each client
@@ -90,8 +91,8 @@ same server), the `orinyx` CLI and the `orinyx-mcp` network server (no argument)
 `orinyx-mcp --version` prints the installed version, and any other argument exits 1 with a
 usage line. Agent hosts launch the stdio server themselves, so point them at the virtualenv's
 `orinyx-mcp` by absolute path (`/absolute/path/to/orinyx-mcp/.venv/bin/orinyx-mcp` below); a
-bare `orinyx-mcp` may not be the one you installed into. The stdio server and the CLI need
-an `ork_live_` key issued to you by Orinyx.
+bare `orinyx-mcp` may not be the one you installed into. For verification from stdio or the CLI,
+use a saved CLI login or an existing `ork_live_` key issued to you by Orinyx.
 
 ## Connect your client
 
@@ -198,15 +199,18 @@ sandbox.
 
 ## Check from the shell
 
-The `orinyx` CLI needs an Orinyx API URL and an `ork_live_` key issued to you by Orinyx. The
-two first-run orders are bundled as files. `orinyx observe` sends each file as one run:
+Run `orinyx login` and complete browser sign-in first, or use an existing verification key
+issued to you by Orinyx. The CLI defaults to `https://orinyx-api.fly.dev`. From the repository
+root, check one synthetic order and read the exit code in the same shell:
 
 ```bash
-orinyx observe examples/first-run/    # clean.txt exits 0 on its own, planted.txt 2; together 2
+orinyx observe examples/first-run/clean.txt
+echo "$?"
 ```
 
 [examples/first-run/README.md](../examples/first-run/README.md) has the commands and their
-captured output.
+captured output. A clean run exits 0. A flag or unreadable order exits 2. An abstain
+without a flag exits 3. With no credential, the command exits 1 before returning a verdict.
 
 `orinyx verify` takes claims your agent has already split into structured form:
 
@@ -263,13 +267,14 @@ orinyx export <run id> --format report --out report.pdf   # csv | pdf | report; 
 
 ## CI recipe
 
+**Coming soon for beta users who need a key.** CI has no browser or keychain for `orinyx login`.
+This recipe requires an existing verification key issued by Orinyx. Store it in the
+`ORINYX_API_KEY` repository secret and set `ORINYX_API_URL` to its API origin.
+
 `orinyx verify` exits 0 clean, 2 flagged (a `contradicted` claim or an `unreadable` order),
 3 not verified (no flag, but an abstain), 1 error. Usage errors exit 1, never 2.
 
-CI has no browser or keychain for `orinyx login`, so it needs an `ork_live_` key issued by
-Orinyx through the [self-serve API](../README.md#get-an-api-key) or an operator. Signing in to
-the hosted connector from your agent does not sign in the CLI. Have your test job write the agent's claims for a
-fixed set of synthetic inputs to a JSON file, then:
+Have your test job write the agent's claims for a fixed set of synthetic inputs to a JSON file:
 
 ```yaml
 name: orinyx
@@ -322,9 +327,8 @@ by `orinyx observe`, below.
 
 `orinyx verify` checks the claims your agent hands it. `orinyx observe` reads what the agent
 already wrote, its saved transcript or trace export, and checks every order in it, so the
-agent does not choose what gets checked. Like every `orinyx` command, it needs an
-`ork_live_` key issued to you by Orinyx. Run it on the output of a fixed set of synthetic
-inputs:
+agent does not choose what gets checked. Use a saved CLI login on your computer or an
+existing verification key issued to you by Orinyx. From a checkout, run it on synthetic inputs:
 
 ```bash
 orinyx observe examples/observe-sample.jsonl         # a synthetic sample: one flag, one skipped turn

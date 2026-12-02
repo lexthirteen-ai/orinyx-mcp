@@ -22,9 +22,10 @@ Apache-2.0. This repository is a **client** of the [Orinyx](https://orinyx.io) A
 rules, no reference data and no verdict logic, and every tool call is an ordinary REST request
 carrying your own credential. The one check it runs itself is a pre-flight refusal: `orinyx
 observe` screens what it reads for identifier-shaped text (the engine's own pattern list)
-before sending anything. Sign up at [orinyx.io/developers](https://orinyx.io/developers) to use
-the hosted connector with your Orinyx account, or mint a personal key for stdio, the CLI
-or CI through the [self-serve API](#get-an-api-key).
+before sending anything. Without an account you can [check the CLI installation](#install-from-pypi)
+and read a [captured synthetic result](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/examples/first-run/expected/clean.txt).
+For a live check, sign in to the hosted connector or use [CLI login](#cli-login) on your computer.
+Self-serve API keys and the CLI or CI workflows that need a new key are **coming soon**.
 
 **Latest release: [0.1.6](https://github.com/lexthirteen-ai/orinyx-mcp/releases/tag/v0.1.6)**, on PyPI.
 
@@ -50,8 +51,8 @@ or CI through the [self-serve API](#get-an-api-key).
 - **Scored exams for AI products.** A product account sits an exam on a fixed, synthetic test
   set held on the server; every report adds speed. Families and their limits are in
   [docs/EXAMS.md](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/docs/EXAMS.md).
-- **A CLI for CI.** `orinyx verify` and `orinyx observe` exit 0 clean, 2 flagged, 3 not
-  verified and 1 on error, so a pipeline can fail on a flag.
+- **CLI exit codes.** `orinyx verify` and `orinyx observe` exit 0 clean, 2 flagged or
+  unreadable, 3 not verified and 1 on error. Headless CI requires an existing API key.
 - **Hosted or local.** A hosted connector with nothing to install, or a stdio server from
   PyPI or a checkout, plus a REST client for your own Python code.
 - **No model in the verdict.** No language model decides a verdict, a severity or a score.
@@ -85,14 +86,14 @@ or want a clinical decision. Orinyx does not do any of these: see
 
 ## Installation
 
-Use the hosted connector with OAuth, or install the Python package for stdio, the CLI
-and CI. Local use supports [browser login](#cli-login) or an API URL and a
-[personal API key](#get-an-api-key). CI remains key-based.
+Use the hosted connector from an MCP client, or install the Python package to work from a shell.
 
 | Path | For | What you need |
 |---|---|---|
 | [Hosted connector](#hosted-connector-the-self-serve-path) | the self-serve path | an Orinyx account from [orinyx.io/developers](https://orinyx.io/developers); no install and no key |
-| [Local stdio](#install-from-pypi), the [CLI](#cli-in-ci) and CI | a key holder | an Orinyx API URL and an `ork_live_` key from the self-serve API or an operator |
+| [CLI help and version](#install-from-pypi) | anyone, including a CI job | Python 3.11+ |
+| [Local CLI or stdio](#cli-login) | a developer checking synthetic orders | an Orinyx account, a browser on the same computer, and an unlocked macOS Keychain or Linux Secret Service |
+| [Key-based CLI and headless CI](#cli-in-ci) | existing key holders | a verification key issued by Orinyx for the target API. [Self-serve provisioning](#get-an-api-key) is **coming soon** |
 
 The only official package is `orinyx-mcp`, published only from
 `github.com/lexthirteen-ai/orinyx-mcp`. Anything else named orinyx isn't Orinyx's.
@@ -105,7 +106,8 @@ under [Supported environments](#supported-environments).
 Nothing to install and no key: this uses the hosted connector, and you sign in with your
 Orinyx account.
 
-1. **Sign up** at [orinyx.io/developers](https://orinyx.io/developers).
+1. **Sign up** for a developer account at [orinyx.io/developers](https://orinyx.io/developers).
+   Beta signup is open to developers in the United States.
 2. **Open the welcome email** and follow its link to set your password. The link can be used
    once. If the email has not arrived after 10 minutes, contact [hello@orinyx.io](mailto:hello@orinyx.io).
 3. **Add the connector** `https://orinyx-mcp.fly.dev/mcp` (Streamable HTTP) in your client.
@@ -117,7 +119,7 @@ The client sends you to the Orinyx sign-in page (OAuth 2.1; the API is the autho
 server) and you sign in with your Orinyx account. No API key is needed for this path.
 
 Per-client setup, a CI recipe and exam steps are in [docs/QUICKSTART.md](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/docs/QUICKSTART.md).
-Its [first run](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/docs/QUICKSTART.md#first-run) checks two bundled synthetic orders, one clean
+Its first run checks two bundled synthetic orders, one clean
 and one with a planted error, and shows the output to expect.
 
 #### Claude Code
@@ -183,14 +185,17 @@ starts Codex. In the `codex` terminal UI, `/mcp` lists the servers Codex has con
 ### CLI login
 
 New in 0.1.5.
-On macOS or desktop Linux with an unlocked OS keychain:
+On macOS or desktop Linux with an unlocked OS keychain, sign in with the developer account
+from the [hosted setup](#hosted-connector-the-self-serve-path). Run:
 
 ```bash
 orinyx login
 orinyx status --json
-orinyx-mcp stdio
-orinyx logout
 ```
+
+After sign-in, status shows `"credentialSource": "login"` when no environment key is set.
+You can now run [checks from the shell](#cli-in-ci)
+or use `orinyx-mcp stdio` from an agent host. Run `orinyx logout` when finished.
 
 Login opens your external browser and receives the result on a one-time IPv4 loopback
 listener. `orinyx login --no-browser` prints the authorization URL instead; open it on
@@ -219,45 +224,25 @@ not during startup, and does not retry writes after authentication failures.
 
 ### Get an API key
 
-Beta developers can mint their own keys after signing up and setting a password:
-
-1. Send `POST /v1/auth/login` to your API host with `{"email":"<your email>",
-   "password":"<your password>"}` and keep the returned session `token` private.
-2. Send `POST /v1/auth/api-keys/self` with `Authorization: Bearer <session token>` and
-   `Content-Type: application/json`:
-
-   ```json
-   {"name":"beta-laptop","scopes":["verify:read","verify:write"],"expiresDays":30}
-   ```
-
-3. Save the response's `key` in your secret store; the raw key is shown only once.
-   The `apiKey` object contains its id and metadata. Set `ORINYX_API_URL` to your API
-   host (hosted: `https://orinyx-api.fly.dev`) and `ORINYX_API_KEY` to that key in the
-   environment of your client process.
-
-Only `verify:read` and `verify:write` are accepted, with at least one required.
-Expiry is 1–90 days (default 30). Do not send `email` or `fullAccess`: the key belongs
-to your signed-in user only. The session-only `GET /v1/auth/api-keys/self` lists your
-keys (`data` and `pagination`; `includeRevoked=true` includes revoked entries), and
-`DELETE /v1/auth/api-keys/self/{key_id}` revokes one. API keys and connector OAuth
-tokens cannot mint or manage keys. If your API deployment has not enabled these
-endpoints yet, use the hosted connector's OAuth sign-in or ask an operator for a key.
-
-Never paste passwords or session tokens into an agent prompt or commit them.
+**Coming soon:** self-serve API keys for beta developers. Developer signup gives you an
+account for browser sign-in. To check orders now, use the hosted connector or [CLI login](#cli-login).
+If you already have an `ork_live_` key issued by Orinyx, supply it through `ORINYX_API_KEY`
+in the client process or CI secret store. Set `ORINYX_API_URL` if the key is for an API
+other than the hosted default.
 
 ### Install from PyPI
 
-Python 3.11 or later:
+With Python 3.11 or later in an activated virtual environment, check the installation
+without an account or key:
 
 ```bash
 pip install orinyx-mcp
-orinyx-mcp stdio
+orinyx-mcp --version
 orinyx --help
-orinyx verify --file claims.json --tool my-agent
 ```
 
-Use [CLI login](#cli-login), or set the API key in the process environment first;
-see [Get an API key](#get-an-api-key).
+These commands print the installed version and CLI usage. For a live check such as
+`orinyx verify --file claims.json`, use [CLI login](#cli-login) or an existing key.
 For an isolated run without installing into your current Python environment, use
 [uv](https://docs.astral.sh/uv/):
 
@@ -272,10 +257,9 @@ and the same API environment variables.
 
 ### Local stdio (from source)
 
-The stdio server and CLI support [CLI login](#cli-login). For CI or explicit key-based use,
-provide a key (`ork_live_...`) issued through the [self-serve API](#get-an-api-key) or an
-operator. Set `ORINYX_API_URL` as well only for an API other than the default. To develop
-from a checkout instead of using PyPI:
+The stdio server and CLI support [CLI login](#cli-login). The key-based examples below
+are for an existing key issued by Orinyx. Set `ORINYX_API_URL` only for an API other than
+the default. To develop from a checkout instead of using PyPI:
 
 ```bash
 git clone https://github.com/lexthirteen-ai/orinyx-mcp.git && cd orinyx-mcp
@@ -463,6 +447,10 @@ What is relayed, and what is never sent there, is in
 `python evals/gateway_check.py`.
 
 ## How to choose a tool
+
+Sign in to use these tools. MCP clients display the tool result. For a shell exit code,
+use the [CLI](#cli-in-ci) after local login or with an existing verification key.
+Self-serve keys for CLI and CI are **coming soon**.
 
 | Tool | Account | What it does |
 |---|---|---|
@@ -1017,9 +1005,9 @@ orinyx observe <path>... [--field DOTTED.PATH] [--tool NAME] [--tool-version V] 
 `claims.json` is a JSON list of claims, or a full request body with an `assertions` list
 (its `toolName`, `toolVersion` and `checkInteractions` are used when the flags are absent).
 The CLI uses a saved [CLI login](#cli-login) or `ORINYX_API_KEY`; when both are present, the
-key wins. CI has no browser or keychain for `orinyx login`, so it needs an `ork_live_` key
-issued by Orinyx through the [self-serve API](#get-an-api-key) or an operator. Signing in to
-the hosted connector from your agent does not sign in the CLI.
+key wins. Headless CI verification requires an existing `ork_live_` key issued by Orinyx.
+Self-serve keys and CI verification for developers who need a key are **coming soon**.
+Signing in to the hosted connector from your agent does not sign in the CLI.
 
 `verify` takes structured claims. For orders as written, use `orinyx observe` or the
 `verify_order_text` tool. `observe` checks every order in an agent's saved output, one run per
@@ -1052,7 +1040,7 @@ help, in `--json` output or from the MCP server. To turn it off on a terminal, s
 drawn in the ANSI Shadow FIGlet font, from the TheDraw font collection, whose author is not
 recorded. Only the drawn text ships; the font file does not.
 
-A GitHub Actions step that fails the job on a flag (full recipe in
+A GitHub Actions step for existing key holders that fails the job on a flag (full recipe in
 [docs/QUICKSTART.md](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/docs/QUICKSTART.md#ci-recipe)):
 
 ```yaml
@@ -1084,8 +1072,8 @@ Gaps in the CLI today:
 
 ## REST client
 
-The REST client needs an Orinyx API URL and an `ork_live_` key from the
-[self-serve API](#get-an-api-key) or an operator.
+The REST client needs an Orinyx API URL and an existing `ork_live_` key issued by Orinyx.
+[Self-serve key provisioning](#get-an-api-key) is **coming soon**.
 
 ```python
 from orinyx_mcp.client import OrinyxApiError, OrinyxClient
