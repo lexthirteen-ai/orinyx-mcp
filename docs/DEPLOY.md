@@ -31,12 +31,25 @@ release_sha=$(git rev-parse HEAD)
 ```
 
 Before deploying, record the current Fly release, image digest and commit as the rollback
-target using `fly releases -a orinyx-mcp` and `fly image show -a orinyx-mcp`. Keep the
-registry image reference by digest, not just a mutable tag.
+target using `fly releases -a <app>` and `fly image show -a <app>` for the target app
+(`orinyx-mcp-staging` or `orinyx-mcp`). Keep the registry image reference by digest.
 
-Deploy with the full release SHA as the image label and OCI revision label. The required
-form is `fly deploy --image-label <sha> --label org.opencontainers.image.revision=<sha>`;
-the same SHA must also be supplied to the Docker build so `/health` reports that commit:
+For staging, run the following from the clean checkout of the approved MCP commit.
+Pass its full SHA to the Docker build as well as to both labels. The build argument
+supplies the value that the running server reads at `/health`.
+
+```bash
+fly deploy -c fly.staging.toml --ha=false \
+  --image-label "$release_sha" \
+  --label "org.opencontainers.image.revision=$release_sha" \
+  --build-arg "COMMIT_SHA=$release_sha"
+fly image show -a orinyx-mcp-staging
+curl --fail --silent --show-error https://orinyx-mcp-staging.fly.dev/health | \
+  python3 -c 'import json, sys; sys.exit(json.load(sys.stdin)["commitSha"] != sys.argv[1])' "$release_sha"
+```
+
+Require that comparison to succeed before recording staging smoke results.
+For production, use the same build argument and labels:
 
 ```bash
 fly deploy --ha=false -a orinyx-mcp \
@@ -52,6 +65,15 @@ and `org.opencontainers.image.revision` match `release_sha`, and record its immu
 bakes `COMMIT_SHA` into `ORINYX_COMMIT_SHA` and the OCI revision label. Do not override
 `ORINYX_COMMIT_SHA` in Fly environment settings or secrets; it identifies the built image.
 An unstamped local build returns `commitSha: null`, which is not release provenance.
+
+To test both cases with local Docker from the same checkout:
+
+```bash
+docker build --build-arg "COMMIT_SHA=$release_sha" -t orinyx-mcp:stamped .
+sh scripts/check_image_health.sh orinyx-mcp:stamped "$release_sha"
+docker build -t orinyx-mcp:unstamped .
+sh scripts/check_image_health.sh orinyx-mcp:unstamped
+```
 
 Before the remaining smoke checks, require the deployed health SHA to match that same
 release SHA. A missing, null or different SHA fails this check:
