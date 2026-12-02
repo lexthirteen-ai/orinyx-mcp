@@ -5,7 +5,7 @@
 `orinyx login` requires a native macOS Keychain or Linux
 Secret Service session. A locked or unavailable keychain fails closed; unlock it in
 your desktop session and retry. There is no plaintext fallback. On headless Linux/CI,
-use an API key in `ORINYX_API_KEY` with `ORINYX_API_URL` instead. API keys always win
+verification requires an existing API key in `ORINYX_API_KEY`. API keys always win
 over saved login; unset the key to select your login. Do not paste keys into command flags.
 
 For `--no-browser`, open the displayed authorization URL on the same computer as the
@@ -26,15 +26,16 @@ README's [Installation](../README.md#installation) section and in
 
 The hosted connector `https://orinyx-mcp.fly.dev/mcp` is the self-serve path: you sign in with
 your Orinyx account and need no key. Local CLI/stdio support login;
-CI and explicit key-based use need an `ork_live_` key
-issued by Orinyx through the [self-serve API](../README.md#get-an-api-key) or an operator.
+CI and explicit key-based use need an existing `ork_live_` key issued by Orinyx.
+[Self-serve keys](../README.md#get-an-api-key) and CI verification for users who need
+a key are **coming soon**.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `Set ORINYX_API_URL and ORINYX_API_KEY in the environment.` | The stdio server or the CLI got no environment | For an MCP client, put both in the client's `env` block (Claude Code: `-e`), not only in your shell. For the CLI, export both in the shell that runs it; in CI, set both as the step's `env:` from secrets, as in the [CI recipe](QUICKSTART.md#ci-recipe) |
+| `Set ORINYX_API_URL and ORINYX_API_KEY in the environment.` | The CLI or stdio server has no usable credential | On your computer, run `orinyx login` with an unlocked OS keychain. For a CI job with an existing key, supply the key and its API origin through the job environment as in the [CI recipe](QUICKSTART.md#ci-recipe) |
 | `orinyx-mcp` stops with `Set MCP_PUBLIC_URL and ORINYX_API_URL` | You started the network server | For a local client use `orinyx-mcp stdio` (from 0.1.3) or `python -m orinyx_mcp` |
 | `ORINYX_API_URL must use https (plain http only for localhost).` | The URL is plain http | Use the API's https address (the hosted API is `https://orinyx-api.fly.dev`) |
-| 401 `Invalid or revoked API key.` | The key is wrong, expired (keys last at most 90 days) or revoked | Mint a replacement through the [self-serve API](../README.md#get-an-api-key), or ask your operator, and update the client's `env`. Alternatively use the hosted connector and sign in |
+| 401 `Invalid or revoked API key.` | The key is wrong, expired or revoked | Check the API origin and contact the operator who issued the key. For interactive use, unset `ORINYX_API_KEY` and run `orinyx login`, or sign in to the hosted connector |
 | 403 `... does not cover this surface` | The tool is not for your account type (for example exam tools on a developer account, or verification and lookup tools on a product account) | Call `start_a_test`: it lists what your account can run. Developer accounts can use the five FDA reference lookups described below |
 | 429 `quota_exceeded` | The org's monthly checks are used up (free plan: 200) | Wait for the UTC month to reset (see `Retry-After`) or ask Orinyx about a plan |
 | 429 `arena_quota_exceeded` | This account used its daily Arena start/rematch or answer quota | The tool error names the limit and its reset at 00:00 UTC. Use the same request ID to replay a previously accepted request |

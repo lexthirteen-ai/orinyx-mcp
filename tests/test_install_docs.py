@@ -20,9 +20,9 @@ PACKAGE_LINE = (
     "`github.com/lexthirteen-ai/orinyx-mcp`. Anything else named orinyx isn't Orinyx's."
 )
 README_ACCESS_LINE = (
-    "Sign up at [orinyx.io/developers](https://orinyx.io/developers) to use the hosted connector "
-    "with your Orinyx account, or mint a personal key for stdio, the CLI or CI through the "
-    "[self-serve API](#get-an-api-key)."
+    "For a live check, sign in to the hosted connector or use [CLI login](#cli-login) "
+    "on your computer. Self-serve API keys and the CLI or CI workflows that need a new key "
+    "are coming soon."
 )
 HOSTED_URL = "https://orinyx-mcp.fly.dev/mcp"
 CLAUDE_CODE_HOSTED = f"claude mcp add --transport http orinyx {HOSTED_URL}"
@@ -275,11 +275,13 @@ def test_other_docs_link_to_the_canonical_install_instructions(rel):
     assert not hits
 
 
-def test_pypi_stdio_cli_and_self_serve_key_instructions():
+def test_pypi_stdio_cli_and_existing_key_instructions():
     readme = _read("README.md")
     install = _section(readme, "### Install from PyPI")
     for command in (
         "pip install orinyx-mcp",
+        "orinyx-mcp --version",
+        "orinyx --help",
         "orinyx-mcp stdio",
         "uvx orinyx-mcp stdio",
         "uvx --from orinyx-mcp orinyx --help",
@@ -289,21 +291,28 @@ def test_pypi_stdio_cli_and_self_serve_key_instructions():
     assert "Once the first PyPI release is published" not in install
     assert "Before the first PyPI upload" not in install
     assert "HTTP server, not stdio" in _collapse(install)
-    keys = _section(readme, "### Get an API key")
-    for endpoint in (
-        "POST /v1/auth/login",
-        "POST /v1/auth/api-keys/self",
-        "GET /v1/auth/api-keys/self",
-        "DELETE /v1/auth/api-keys/self/{key_id}",
+    keys = _collapse(_section(readme, "### Get an API key"))
+    assert "Coming soon: self-serve API keys for beta developers." in keys
+    assert "use the hosted connector or [CLI login](#cli-login)" in keys
+    assert "already have an `ork_live_` key issued by Orinyx" in keys
+    assert "`ORINYX_API_KEY` in the client process or CI secret store" in keys
+    assert "Set `ORINYX_API_URL` if the key is for an API other than the hosted default" in keys
+    for rel, availability in (
+        ("README.md", README_ACCESS_LINE),
+        (
+            "docs/QUICKSTART.md",
+            "Self-serve keys and CLI or CI verification paths that require a new key "
+            "are coming soon.",
+        ),
+        (
+            "docs/TROUBLESHOOTING.md",
+            "[Self-serve keys](../README.md#get-an-api-key) and CI verification for users "
+            "who need a key are coming soon.",
+        ),
     ):
-        assert endpoint in keys
-    assert "Authorization: Bearer <session token>" in keys
-    assert '"scopes":["verify:read","verify:write"]' in keys
-    assert "shown only once" in keys and "1–90 days" in keys
-    for rel in ("README.md", "docs/QUICKSTART.md", "docs/TROUBLESHOOTING.md"):
         text = _collapse(_read(rel))
-        assert "self-serve sign-up does not include" not in text
-        assert "A self-serve account has no key" not in text
+        assert availability in text, rel
+        assert "/v1/auth/api-keys/self" not in text, rel
 
 
 def test_the_from_source_install_stays():
@@ -371,8 +380,8 @@ def test_troubleshooting_exists_and_is_linked_from_installation():
     ):
         assert symptom in row.split(" | ")[0], (symptom, row)
     unauthorized = body[3]
-    assert "Mint a replacement through the [self-serve API]" in unauthorized
-    assert "or ask your operator" in unauthorized
+    assert "Check the API origin and contact the operator who issued the key" in unauthorized
+    assert "self-serve API" not in unauthorized
     assert "`python -m orinyx_mcp`" in body[1]
 
 
