@@ -17,8 +17,11 @@ use the [CLI](#check-from-the-shell).
 
 1. **Sign up** for a developer account at [orinyx.io/developers](https://orinyx.io/developers).
    Beta signup is open to developers in the United States.
-2. **Open the welcome email** and follow its link to set your password. The link can be used
-   once. If the email has not arrived after 10 minutes, contact [hello@orinyx.io](mailto:hello@orinyx.io).
+2. **Open the welcome email** and follow its link to set your password. The link keeps
+   working until you set a password or it expires, two days after it was sent; opening it, or
+   pressing Continue, does not use it up. Signing up again with the same email sends a new
+   link and ends the old one. If the email has not arrived after 10 minutes, contact
+   [hello@orinyx.io](mailto:hello@orinyx.io).
 3. **Add the connector** `https://orinyx-mcp.fly.dev/mcp` in your client (steps for each client
    are under [Connect your client](#connect-your-client)). The client sends you to the
    Orinyx sign-in page. Sign in with your email and the password you set.
