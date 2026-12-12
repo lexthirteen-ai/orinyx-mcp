@@ -1,3 +1,5 @@
+<!-- Title: say what changed in plain words. No issue number in the title; it goes under "Linked issue". -->
+
 ## Linked issue
 
 Fixes <issue>
