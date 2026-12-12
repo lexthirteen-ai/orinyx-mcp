@@ -120,7 +120,7 @@ server) and you sign in with your Orinyx account. No API key is needed for this 
 
 Your client registers itself with the sign-in server (dynamic client registration, as a public
 client with PKCE). Orinyx does not issue client IDs or client secrets. If your client asks you
-to type one, see [docs/TROUBLESHOOTING.md](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/docs/TROUBLESHOOTING.md).
+to type one, see the troubleshooting page linked above.
 
 Per-client setup, a CI recipe and exam steps are in [docs/QUICKSTART.md](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/docs/QUICKSTART.md).
 Its [first run](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/docs/QUICKSTART.md#first-run) checks two bundled synthetic orders, one clean
@@ -188,6 +188,7 @@ starts Codex. In the `codex` terminal UI, `/mcp` lists the servers Codex has con
 
 ### CLI login
 
+New in 0.1.5.
 On macOS or desktop Linux with an unlocked OS keychain:
 
 ```bash
