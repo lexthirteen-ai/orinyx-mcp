@@ -363,6 +363,7 @@ def test_troubleshooting_exists_and_is_linked_from_installation():
             "429 `quota_exceeded`",
             "429 `arena_quota_exceeded`",
             "The hosted sign-in loops or is refused",
+            "asks for a client ID or client secret",
             "ENOENT",
             "A run is refused before sending",
             "Exit code 3 in CI",

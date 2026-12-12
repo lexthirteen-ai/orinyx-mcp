@@ -106,8 +106,10 @@ Nothing to install and no key: this uses the hosted connector, and you sign in w
 Orinyx account.
 
 1. **Sign up** at [orinyx.io/developers](https://orinyx.io/developers).
-2. **Open the welcome email** and follow its link to set your password. The link can be used
-   once. If the email has not arrived after 10 minutes, contact [hello@orinyx.io](mailto:hello@orinyx.io).
+2. **Open the welcome email** and follow its link to set your password. The link keeps
+   working until you set a password or it expires; opening it, or pressing Continue, does not
+   use it up. Signing up again with the same email sends a new link and ends the old one. If
+   the email has not arrived after 10 minutes, contact [hello@orinyx.io](mailto:hello@orinyx.io).
 3. **Add the connector** `https://orinyx-mcp.fly.dev/mcp` (Streamable HTTP) in your client.
    Sign in with your email and the password you set. The steps for each client are below.
 4. **Start a test.** Then ask your agent to call `start_a_test`. It lists what your
@@ -115,6 +117,10 @@ Orinyx account.
 
 The client sends you to the Orinyx sign-in page (OAuth 2.1; the API is the authorization
 server) and you sign in with your Orinyx account. No API key is needed for this path.
+
+Your client registers itself with the sign-in server (dynamic client registration, as a public
+client with PKCE). Orinyx does not issue client IDs or client secrets. If your client asks you
+to type one, see the troubleshooting page linked above.
 
 Per-client setup, a CI recipe and exam steps are in [docs/QUICKSTART.md](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/docs/QUICKSTART.md).
 Its [first run](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/docs/QUICKSTART.md#first-run) checks two bundled synthetic orders, one clean

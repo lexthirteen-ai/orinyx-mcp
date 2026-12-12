@@ -20,7 +20,8 @@ def test_hosted_steps_set_the_password_before_connecting(path):
     steps = " ".join(text[signup:end].split())
     assert "2. **Open the welcome email**" in steps
     assert "set your password" in steps
-    assert "link can be used once" in steps
+    assert "link keeps working until you set a password or it expires" in steps
+    assert "used once" not in steps
     assert "3. **Add the connector**" in steps
     assert "in your client" in steps
     assert steps.index("set your password") < steps.index("3. **Add the connector**")
