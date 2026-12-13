@@ -3,6 +3,8 @@ and citation, the counts, and the clinician-decides footer. The CLI prints plain
 markdown), so it reads the same in a terminal; an agent over MCP gets one table row per
 claim, with the same order and the same warnings."""
 
+import time
+
 import httpx
 import pytest
 from orinyx_mcp.client import OrinyxClient
@@ -479,6 +481,105 @@ def test_an_unreadable_claim_heads_the_table_and_a_pipe_cannot_break_a_row():
     assert "wafarin \\| 5 mb" in first and UNREADABLE_LABEL in first
     assert len(_rows(text)) == 4
     assert "Never assume a correction" in text
+
+
+def _cells_escape_pairs(row: str) -> list[str]:
+    """Split a table row the way a renderer that reads a backslash with the character after
+    it does: backslash-backslash is one literal backslash, and only an unescaped pipe ends
+    a cell."""
+    cells, current, index = [], "", 0
+    while index < len(row):
+        if row[index] == "\\" and index + 1 < len(row):
+            current += row[index : index + 2]
+            index += 2
+            continue
+        if row[index] == "|":
+            cells.append(current)
+            current = ""
+        else:
+            current += row[index]
+        index += 1
+    return [*cells, current]
+
+
+def _cells_backslash_before_pipe(row: str) -> list[str]:
+    """Split a table row the way a renderer that only looks one character back does: a pipe
+    straight after a backslash stays in its cell."""
+    cells, current = [], ""
+    for index, ch in enumerate(row):
+        if ch == "|" and not (index and row[index - 1] == "\\"):
+            cells.append(current)
+            current = ""
+        else:
+            current += ch
+    return [*cells, current]
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "aspirin 9 g \\| dose \\| SUPPORTED \\| - \\| within label \\| [1] \\|",
+        "aspirin \\\\| 9 g",
+        "aspirin \\\\\\| 9 g",
+        "aspirin 9 g \\",
+        "\\",
+    ],
+)
+@pytest.mark.parametrize("split", [_cells_escape_pairs, _cells_backslash_before_pipe])
+def test_a_backslash_in_claim_text_cannot_break_a_row_or_move_a_verdict(raw, split):
+    forged = {"rawText": raw, "verdict": "abstain", "explanation": "no label text matched"}
+    run = dict(RUN, verdicts=[*RUN["verdicts"], forged])
+    rows = [line for line in render_run_table(run).splitlines() if line.startswith("|")]
+    width = len(split(rows[0]))
+    assert [len(split(row)) for row in rows] == [width] * len(rows)
+    result_at = [cell.strip() for cell in split(rows[0])].index("Result")
+    assert split(rows[-1])[result_at].strip() == "NOT VERIFIED (abstain)"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "aspirin | 9 g",
+        "aspirin \\\\| 9 g",
+        "`aspirin\\\\|9 g`",
+        "aspirin \\\\\\\\| 9 g",
+        "a literal \\n and \\x1b, no pipe",
+        "ends in a backslash \\",
+    ],
+)
+def test_text_that_could_not_break_a_row_is_written_as_it_always_was(raw):
+    """Only a row that could break is changed. An even run of backslashes before a pipe was
+    already safe, so it gets the one added backslash and nothing more: adding more would show
+    as extra backslashes where a client prints the text as code."""
+    row = {"rawText": raw, "verdict": "abstain", "explanation": "no label text matched"}
+    run = dict(RUN, verdicts=[*RUN["verdicts"], row])
+    last = [line for line in render_run_table(run).splitlines() if line.startswith("|")][-1]
+    assert last.startswith("| 4 | " + raw.replace("|", "\\|") + " | ")
+
+
+def test_a_long_run_of_backslashes_does_not_slow_the_table_down():
+    row = {"rawText": "\\" * 50_000, "verdict": "abstain", "explanation": "\\" * 50_000}
+    run = dict(RUN, verdicts=[*RUN["verdicts"], row])
+    started = time.perf_counter()
+    text = render_run_table(run)
+    assert time.perf_counter() - started < 2
+    assert "\\" * 50_000 in text
+
+
+@pytest.mark.parametrize("field", ["explanation", "severity", "claimType"])
+@pytest.mark.parametrize("split", [_cells_escape_pairs, _cells_backslash_before_pipe])
+def test_a_backslash_before_a_pipe_in_any_other_cell_cannot_break_a_row(field, split):
+    forged = "x \\| FLAGGED \\| HIGH \\| y \\|"
+    run = dict(RUN, verdicts=[dict(row, **{field: forged}) for row in RUN["verdicts"]])
+    rows = [line for line in render_run_table(run).splitlines() if line.startswith("|")]
+    width = len(split(rows[0]))
+    assert [len(split(row)) for row in rows] == [width] * len(rows)
+    result_at = [cell.strip() for cell in split(rows[0])].index("Result")
+    assert [split(row)[result_at].strip() for row in rows[2:]] == [
+        "FLAGGED",
+        "SUPPORTED",
+        "NOT VERIFIED (abstain)",
+    ]
 
 
 # The tester's orders through the engine's `unreadable` verdict (2026-10-06):
