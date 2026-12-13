@@ -3,6 +3,12 @@
 All notable changes to this project are recorded here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- The package author and the LICENSE copyright line now name Orinyx Inc.
+
 ## [0.1.7] - 2026-12-13
 
 ### Changed
