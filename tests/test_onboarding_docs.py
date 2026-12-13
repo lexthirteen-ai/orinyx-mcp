@@ -35,7 +35,7 @@ def test_invalid_key_recovery_offers_interactive_login_and_links_to_key_availabi
     assert "or sign in to the hosted connector" in row
     assert "[Self-serve keys](../README.md#get-an-api-key)" in text
     setup = _read("README.md").split("### Get an API key\n", 1)[1].split("\n### ", 1)[0]
-    assert "**Coming soon:** self-serve API keys" in setup
+    assert "**Not available yet:** self-serve API keys" in setup
 
 
 def test_troubleshooting_distinguishes_developer_and_product_access():

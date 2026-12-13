@@ -6,7 +6,7 @@ To run a live check, sign in to the hosted connector below or use
 [`orinyx login`](../README.md#cli-login) on a computer with a browser and an unlocked
 macOS Keychain or Linux Secret Service. Use synthetic test data only.
 
-Self-serve keys and CLI or CI verification paths that require a new key are **coming soon**.
+Self-serve keys and CLI or CI verification paths that require a new key are **not available yet**.
 The [CI recipe](#ci-recipe) applies if you already have a verification key issued by Orinyx.
 
 ## First run
@@ -267,7 +267,7 @@ orinyx export <run id> --format report --out report.pdf   # csv | pdf | report; 
 
 ## CI recipe
 
-**Coming soon for beta users who need a key.** CI has no browser or keychain for `orinyx login`.
+**Not available yet for beta users who need a key.** CI has no browser or keychain for `orinyx login`.
 This recipe requires an existing verification key issued by Orinyx. Store it in the
 `ORINYX_API_KEY` repository secret and set `ORINYX_API_URL` to its API origin.
 

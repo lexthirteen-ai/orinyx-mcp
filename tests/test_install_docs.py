@@ -22,7 +22,7 @@ PACKAGE_LINE = (
 README_ACCESS_LINE = (
     "For a live check, sign in to the hosted connector or use [CLI login](#cli-login) "
     "on your computer. Self-serve API keys and the CLI or CI workflows that need a new key "
-    "are coming soon."
+    "are not available yet."
 )
 HOSTED_URL = "https://orinyx-mcp.fly.dev/mcp"
 CLAUDE_CODE_HOSTED = f"claude mcp add --transport http orinyx {HOSTED_URL}"
@@ -292,7 +292,7 @@ def test_pypi_stdio_cli_and_existing_key_instructions():
     assert "Before the first PyPI upload" not in install
     assert "HTTP server, not stdio" in _collapse(install)
     keys = _collapse(_section(readme, "### Get an API key"))
-    assert "Coming soon: self-serve API keys for beta developers." in keys
+    assert "Not available yet: self-serve API keys for beta developers." in keys
     assert "use the hosted connector or [CLI login](#cli-login)" in keys
     assert "already have an `ork_live_` key issued by Orinyx" in keys
     assert "`ORINYX_API_KEY` in the client process or CI secret store" in keys
@@ -302,12 +302,12 @@ def test_pypi_stdio_cli_and_existing_key_instructions():
         (
             "docs/QUICKSTART.md",
             "Self-serve keys and CLI or CI verification paths that require a new key "
-            "are coming soon.",
+            "are not available yet.",
         ),
         (
             "docs/TROUBLESHOOTING.md",
             "[Self-serve keys](../README.md#get-an-api-key) and CI verification for users "
-            "who need a key are coming soon.",
+            "who need a key are not available yet.",
         ),
     ):
         text = _collapse(_read(rel))

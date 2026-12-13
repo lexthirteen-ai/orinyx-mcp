@@ -25,7 +25,7 @@ observe` screens what it reads for identifier-shaped text (the engine's own patt
 before sending anything. Without an account you can [check the CLI installation](#install-from-pypi)
 and read a [captured synthetic result](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/examples/first-run/expected/clean.txt).
 For a live check, sign in to the hosted connector or use [CLI login](#cli-login) on your computer.
-Self-serve API keys and the CLI or CI workflows that need a new key are **coming soon**.
+Self-serve API keys and the CLI or CI workflows that need a new key are **not available yet**.
 
 **Latest release: [0.1.6](https://github.com/lexthirteen-ai/orinyx-mcp/releases/tag/v0.1.6)**, on PyPI.
 
@@ -93,7 +93,7 @@ Use the hosted connector from an MCP client, or install the Python package to wo
 | [Hosted connector](#hosted-connector-the-self-serve-path) | the self-serve path | an Orinyx account from [orinyx.io/developers](https://orinyx.io/developers); no install and no key |
 | [CLI help and version](#install-from-pypi) | anyone, including a CI job | Python 3.11+ |
 | [Local CLI or stdio](#cli-login) | a developer checking synthetic orders | an Orinyx account, a browser on the same computer, and an unlocked macOS Keychain or Linux Secret Service |
-| [Key-based CLI and headless CI](#cli-in-ci) | existing key holders | a verification key issued by Orinyx for the target API. [Self-serve provisioning](#get-an-api-key) is **coming soon** |
+| [Key-based CLI and headless CI](#cli-in-ci) | existing key holders | a verification key issued by Orinyx for the target API. [Self-serve provisioning](#get-an-api-key) is **not available yet** |
 
 The only official package is `orinyx-mcp`, published only from
 `github.com/lexthirteen-ai/orinyx-mcp`. Anything else named orinyx isn't Orinyx's.
@@ -224,7 +224,7 @@ not during startup, and does not retry writes after authentication failures.
 
 ### Get an API key
 
-**Coming soon:** self-serve API keys for beta developers. Developer signup gives you an
+**Not available yet:** self-serve API keys for beta developers. Developer signup gives you an
 account for browser sign-in. To check orders now, use the hosted connector or [CLI login](#cli-login).
 If you already have an `ork_live_` key issued by Orinyx, supply it through `ORINYX_API_KEY`
 in the client process or CI secret store. Set `ORINYX_API_URL` if the key is for an API
@@ -450,7 +450,7 @@ What is relayed, and what is never sent there, is in
 
 Sign in to use these tools. MCP clients display the tool result. For a shell exit code,
 use the [CLI](#cli-in-ci) after local login or with an existing verification key.
-Self-serve keys for CLI and CI are **coming soon**.
+Self-serve keys for CLI and CI are **not available yet**.
 
 | Tool | Account | What it does |
 |---|---|---|
@@ -1006,7 +1006,7 @@ orinyx observe <path>... [--field DOTTED.PATH] [--tool NAME] [--tool-version V] 
 (its `toolName`, `toolVersion` and `checkInteractions` are used when the flags are absent).
 The CLI uses a saved [CLI login](#cli-login) or `ORINYX_API_KEY`; when both are present, the
 key wins. Headless CI verification requires an existing `ork_live_` key issued by Orinyx.
-Self-serve keys and CI verification for developers who need a key are **coming soon**.
+Self-serve keys and CI verification for developers who need a key are **not available yet**.
 Signing in to the hosted connector from your agent does not sign in the CLI.
 
 `verify` takes structured claims. For orders as written, use `orinyx observe` or the
@@ -1073,7 +1073,7 @@ Gaps in the CLI today:
 ## REST client
 
 The REST client needs an Orinyx API URL and an existing `ork_live_` key issued by Orinyx.
-[Self-serve key provisioning](#get-an-api-key) is **coming soon**.
+[Self-serve key provisioning](#get-an-api-key) is **not available yet**.
 
 ```python
 from orinyx_mcp.client import OrinyxApiError, OrinyxClient

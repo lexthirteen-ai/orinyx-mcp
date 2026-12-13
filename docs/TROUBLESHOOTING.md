@@ -28,7 +28,7 @@ The hosted connector `https://orinyx-mcp.fly.dev/mcp` is the self-serve path: yo
 your Orinyx account and need no key. Local CLI/stdio support login;
 CI and explicit key-based use need an existing `ork_live_` key issued by Orinyx.
 [Self-serve keys](../README.md#get-an-api-key) and CI verification for users who need
-a key are **coming soon**.
+a key are **not available yet**.
 
 | Symptom | Cause | Fix |
 |---|---|---|
