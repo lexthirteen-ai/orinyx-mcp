@@ -27,7 +27,7 @@ and read a [captured synthetic result](https://github.com/lexthirteen-ai/orinyx-
 For a live check, sign in to the hosted connector or use [CLI login](#cli-login) on your computer.
 Self-serve API keys and the CLI or CI workflows that need a new key are **not available yet**.
 
-**Latest release: [0.1.6](https://github.com/lexthirteen-ai/orinyx-mcp/releases/tag/v0.1.6)**, on PyPI.
+**Latest release: [0.1.7](https://github.com/lexthirteen-ai/orinyx-mcp/releases/tag/v0.1.7)**, on PyPI.
 
 **Your first verification**
 
