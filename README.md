@@ -231,8 +231,11 @@ not during startup, and does not retry writes after authentication failures.
 
 ### Get an API key
 
-**Not available yet:** self-serve API keys for beta developers. Developer signup gives you an
-account for browser sign-in. To check orders now, use the hosted connector or [CLI login](#cli-login).
+**Not available yet:** self-serve API keys for beta developers. API access with your own key is
+a paid product and is not open yet. We are looking for beta testers for it: sign up at
+[orinyx.io/developers](https://orinyx.io/developers) to hear when it opens. Signing up today
+gives you an account for browser sign-in, not an API key. To check orders now, use the hosted
+connector or [CLI login](#cli-login).
 If you already have an `ork_live_` key issued by Orinyx, supply it through `ORINYX_API_KEY`
 in the client process or CI secret store. Set `ORINYX_API_URL` if the key is for an API
 other than the hosted default.

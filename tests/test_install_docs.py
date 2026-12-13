@@ -293,6 +293,11 @@ def test_pypi_stdio_cli_and_existing_key_instructions():
     assert "HTTP server, not stdio" in _collapse(install)
     keys = _collapse(_section(readme, "### Get an API key"))
     assert "Not available yet: self-serve API keys for beta developers." in keys
+    assert "API access with your own key is a paid product and is not open yet." in keys
+    assert "We are looking for beta testers for it" in keys
+    assert "[orinyx.io/developers](https://orinyx.io/developers) to hear when it opens" in keys
+    assert "an account for browser sign-in, not an API key" in keys
+    assert "coming soon" not in keys.lower()
     assert "use the hosted connector or [CLI login](#cli-login)" in keys
     assert "already have an `ork_live_` key issued by Orinyx" in keys
     assert "`ORINYX_API_KEY` in the client process or CI secret store" in keys
