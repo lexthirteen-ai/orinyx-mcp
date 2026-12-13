@@ -534,6 +534,22 @@ def test_a_backslash_in_claim_text_cannot_break_a_row_or_move_a_verdict(raw, spl
     assert split(rows[-1])[result_at].strip() == "NOT VERIFIED (abstain)"
 
 
+@pytest.mark.parametrize("field", ["explanation", "severity", "claimType"])
+@pytest.mark.parametrize("split", [_cells_escape_pairs, _cells_backslash_before_pipe])
+def test_a_backslash_before_a_pipe_in_any_other_cell_cannot_break_a_row(field, split):
+    forged = "x \\| FLAGGED \\| HIGH \\| y \\|"
+    run = dict(RUN, verdicts=[dict(row, **{field: forged}) for row in RUN["verdicts"]])
+    rows = [line for line in render_run_table(run).splitlines() if line.startswith("|")]
+    width = len(split(rows[0]))
+    assert [len(split(row)) for row in rows] == [width] * len(rows)
+    result_at = [cell.strip() for cell in split(rows[0])].index("Result")
+    assert [split(row)[result_at].strip() for row in rows[2:]] == [
+        "FLAGGED",
+        "SUPPORTED",
+        "NOT VERIFIED (abstain)",
+    ]
+
+
 # The tester's orders through the engine's `unreadable` verdict (2026-10-06):
 # one order, two claims, every facet listed, the engine's suggestions in their own block.
 ORDER = "wafarin 5 mb by intramuscular injection"
