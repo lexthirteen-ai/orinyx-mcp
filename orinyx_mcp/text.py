@@ -243,20 +243,26 @@ def _context_lines(run: Mapping) -> list[str]:
     return [f"{line} (found in: {_cell(where)})" if where else line]
 
 
-_PIPE_AFTER_BACKSLASHES = re.compile(r"(\\*)\|")
+# A run of backslashes with the pipe after it, if there is one, or a pipe on its own. The run
+# is always taken whole, so a long run with no pipe is passed over once.
+_BACKSLASHES_OR_PIPE = re.compile(r"(\\+)(\|?)|\|")
 
 
 def _escaped_pipe(match: re.Match) -> str:
-    return match.group(1) * 2 + "\\|"
+    run, pipe = match.group(1) or "", match.group(2)
+    if run and not pipe:
+        return run
+    return run + ("\\" if len(run) % 2 else "") + "\\|"
 
 
 def _cell(value) -> str:
     """One markdown table cell: a pipe or a line break in claim text must not break the row.
 
-    A pipe is written as backslash-pipe. Backslashes typed straight before it are doubled
-    first: left alone, the last of them would pair with the backslash added here, and the
-    pipe would end the cell. A backslash anywhere else stays as typed."""
-    return _PIPE_AFTER_BACKSLASHES.sub(_escaped_pipe, _one_line(value or "")) or "-"
+    A pipe is written as backslash-pipe. An odd run of backslashes typed straight before it
+    gets one more first: left alone, the last of them would pair with the backslash added
+    here, and the pipe would end the cell. Nothing else changes: an even run before a pipe
+    was already safe, and a backslash anywhere else stays as typed."""
+    return _BACKSLASHES_OR_PIPE.sub(_escaped_pipe, _one_line(value or "")) or "-"
 
 
 def render_run_table(run: Mapping, accuracy: Mapping | None = None) -> str:

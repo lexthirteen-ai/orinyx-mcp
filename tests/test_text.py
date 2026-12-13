@@ -3,6 +3,8 @@ and citation, the counts, and the clinician-decides footer. The CLI prints plain
 markdown), so it reads the same in a terminal; an agent over MCP gets one table row per
 claim, with the same order and the same warnings."""
 
+import time
+
 import httpx
 import pytest
 from orinyx_mcp.client import OrinyxClient
@@ -532,6 +534,36 @@ def test_a_backslash_in_claim_text_cannot_break_a_row_or_move_a_verdict(raw, spl
     assert [len(split(row)) for row in rows] == [width] * len(rows)
     result_at = [cell.strip() for cell in split(rows[0])].index("Result")
     assert split(rows[-1])[result_at].strip() == "NOT VERIFIED (abstain)"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "aspirin | 9 g",
+        "aspirin \\\\| 9 g",
+        "`aspirin\\\\|9 g`",
+        "aspirin \\\\\\\\| 9 g",
+        "a literal \\n and \\x1b, no pipe",
+        "ends in a backslash \\",
+    ],
+)
+def test_text_that_could_not_break_a_row_is_written_as_it_always_was(raw):
+    """Only a row that could break is changed. An even run of backslashes before a pipe was
+    already safe, so it gets the one added backslash and nothing more: adding more would show
+    as extra backslashes where a client prints the text as code."""
+    row = {"rawText": raw, "verdict": "abstain", "explanation": "no label text matched"}
+    run = dict(RUN, verdicts=[*RUN["verdicts"], row])
+    last = [line for line in render_run_table(run).splitlines() if line.startswith("|")][-1]
+    assert last.startswith("| 4 | " + raw.replace("|", "\\|") + " | ")
+
+
+def test_a_long_run_of_backslashes_does_not_slow_the_table_down():
+    row = {"rawText": "\\" * 50_000, "verdict": "abstain", "explanation": "\\" * 50_000}
+    run = dict(RUN, verdicts=[*RUN["verdicts"], row])
+    started = time.perf_counter()
+    text = render_run_table(run)
+    assert time.perf_counter() - started < 2
+    assert "\\" * 50_000 in text
 
 
 @pytest.mark.parametrize("field", ["explanation", "severity", "claimType"])
