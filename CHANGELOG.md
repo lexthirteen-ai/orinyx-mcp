@@ -30,6 +30,10 @@ All notable changes to this project are recorded here. The format is based on
 - A not-verified (abstain) row now shows its citation when the API returns one, in the MCP
   table and in the `orinyx` commands' plain text. Before, it showed its reason without the
   source. The row is still not verified; the citation names the source behind the reason.
+- A backslash typed straight before a pipe in order text can no longer break a row of the MCP
+  results table. Before, such text could push a row's cells out of their columns, so a
+  not-verified row could read as supported in the table. The counts and warnings under the
+  table were not affected.
 
 ## [0.1.6] - 2026-11-23
 

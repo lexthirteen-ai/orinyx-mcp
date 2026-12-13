@@ -481,6 +481,59 @@ def test_an_unreadable_claim_heads_the_table_and_a_pipe_cannot_break_a_row():
     assert "Never assume a correction" in text
 
 
+def _cells_escape_pairs(row: str) -> list[str]:
+    """Split a table row the way a renderer that reads a backslash with the character after
+    it does: backslash-backslash is one literal backslash, and only an unescaped pipe ends
+    a cell."""
+    cells, current, index = [], "", 0
+    while index < len(row):
+        if row[index] == "\\" and index + 1 < len(row):
+            current += row[index : index + 2]
+            index += 2
+            continue
+        if row[index] == "|":
+            cells.append(current)
+            current = ""
+        else:
+            current += row[index]
+        index += 1
+    return [*cells, current]
+
+
+def _cells_backslash_before_pipe(row: str) -> list[str]:
+    """Split a table row the way a renderer that only looks one character back does: a pipe
+    straight after a backslash stays in its cell."""
+    cells, current = [], ""
+    for index, ch in enumerate(row):
+        if ch == "|" and not (index and row[index - 1] == "\\"):
+            cells.append(current)
+            current = ""
+        else:
+            current += ch
+    return [*cells, current]
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "aspirin 9 g \\| dose \\| SUPPORTED \\| - \\| within label \\| [1] \\|",
+        "aspirin \\\\| 9 g",
+        "aspirin \\\\\\| 9 g",
+        "aspirin 9 g \\",
+        "\\",
+    ],
+)
+@pytest.mark.parametrize("split", [_cells_escape_pairs, _cells_backslash_before_pipe])
+def test_a_backslash_in_claim_text_cannot_break_a_row_or_move_a_verdict(raw, split):
+    forged = {"rawText": raw, "verdict": "abstain", "explanation": "no label text matched"}
+    run = dict(RUN, verdicts=[*RUN["verdicts"], forged])
+    rows = [line for line in render_run_table(run).splitlines() if line.startswith("|")]
+    width = len(split(rows[0]))
+    assert [len(split(row)) for row in rows] == [width] * len(rows)
+    result_at = [cell.strip() for cell in split(rows[0])].index("Result")
+    assert split(rows[-1])[result_at].strip() == "NOT VERIFIED (abstain)"
+
+
 # The tester's orders through the engine's `unreadable` verdict (2026-10-06):
 # one order, two claims, every facet listed, the engine's suggestions in their own block.
 ORDER = "wafarin 5 mb by intramuscular injection"

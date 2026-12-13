@@ -8,6 +8,7 @@ per claim, which chat clients show as a table (a tester asked for results in a t
 the API's JSON (camelCase dicts), so they render exactly what the API returned.
 """
 
+import re
 from collections.abc import Mapping
 
 from orinyx_mcp.verdicts import KNOWN_VERDICTS, aggregate_disagreements, count_verdicts
@@ -242,9 +243,20 @@ def _context_lines(run: Mapping) -> list[str]:
     return [f"{line} (found in: {_cell(where)})" if where else line]
 
 
+_PIPE_AFTER_BACKSLASHES = re.compile(r"(\\*)\|")
+
+
+def _escaped_pipe(match: re.Match) -> str:
+    return match.group(1) * 2 + "\\|"
+
+
 def _cell(value) -> str:
-    """One markdown table cell: a pipe or a line break in claim text must not break the row."""
-    return _one_line(value or "").replace("|", "\\|") or "-"
+    """One markdown table cell: a pipe or a line break in claim text must not break the row.
+
+    A pipe is written as backslash-pipe. Backslashes typed straight before it are doubled
+    first: left alone, the last of them would pair with the backslash added here, and the
+    pipe would end the cell. A backslash anywhere else stays as typed."""
+    return _PIPE_AFTER_BACKSLASHES.sub(_escaped_pipe, _one_line(value or "")) or "-"
 
 
 def render_run_table(run: Mapping, accuracy: Mapping | None = None) -> str:
