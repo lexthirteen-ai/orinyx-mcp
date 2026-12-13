@@ -11,6 +11,15 @@ All notable changes to this project are recorded here. The format is based on
   route and frequency rows, with how the name was matched and its citation: the FDA label's SPL
   set ID and effective date. Saved runs show it the same way.
 - The package author is now listed as Orinyx.
+- The README, quickstart and troubleshooting page no longer describe creating your own API key.
+  API access with a key is a paid product and is not open yet; sign up at
+  [orinyx.io/developers](https://orinyx.io/developers) to hear when it opens. For a live check,
+  use the hosted connector or `orinyx login`.
+- The welcome-email step describes the set-password link as it works today: it keeps working
+  until you set a password or it expires, two days after it was sent.
+- The hosted connector section says that your client registers itself and that Orinyx does not
+  issue client IDs or client secrets. The troubleshooting page has a row for a client that asks
+  for one.
 
 ### Fixed
 
