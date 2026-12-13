@@ -3,7 +3,7 @@
 All notable changes to this project are recorded here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.1.7] - 2026-12-13
 
 ### Changed
 
@@ -252,7 +252,8 @@ drug, and combination products. Most show up as a NOT VERIFIED row, a refused or
 total that was not checked, so a missing flag is never evidence that an order is safe. See
 [Known limits](docs/RELEASE_NOTES_2026-11-02.md#known-limits).
 
-[Unreleased]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.3...v0.1.4
