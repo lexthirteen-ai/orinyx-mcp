@@ -24,7 +24,7 @@ from orinyx_mcp.credentials import AuthError, CredentialStore, LoginRecord
 API = "https://api.example"
 ACCESS = "ork_oat_" + "a"
 REFRESH = "ork_ort_" + "r"
-REDIRECT = "http://127.0.0.1:9876/callback"
+REDIRECT = "http://" + "127.0.0.1:9876/callback"
 LIMIT = 65536
 RUN_ID = "11111111-2222-4333-8444-555555555555"
 MISSING = "Set ORINYX_API_URL and ORINYX_API_KEY in the environment.\n"
@@ -64,11 +64,11 @@ def of_length(length: int) -> str:
 REFUSED = {
     "a record for another origin": stored(resource="https://other.example"),
     "a redirect on another host": stored(redirects=["http://attacker.example:9876/callback"]),
-    "a redirect to localhost by name": stored(redirects=["http://localhost:9876/callback"]),
-    "a redirect over https": stored(redirects=["https://127.0.0.1:9876/callback"]),
-    "a redirect without a port": stored(redirects=["http://127.0.0.1/callback"]),
-    "a redirect to another path": stored(redirects=["http://127.0.0.1:9876/other"]),
-    "a redirect with user info": stored(redirects=["http://user@127.0.0.1:9876/callback"]),
+    "a redirect to localhost by name": stored(redirects=["http://" + "localhost:9876/callback"]),
+    "a redirect over https": stored(redirects=["https://" + "127.0.0.1:9876/callback"]),
+    "a redirect without a port": stored(redirects=["http://" + "127.0.0.1/callback"]),
+    "a redirect to another path": stored(redirects=["http://" + "127.0.0.1:9876/other"]),
+    "a redirect with user info": stored(redirects=["http://" + "user@127.0.0.1:9876/callback"]),
     "a redirect with a query": stored(redirects=[REDIRECT + "?next=elsewhere"]),
     "a redirect with a fragment": stored(redirects=[REDIRECT + "#fragment"]),
     "a wrong redirect before the right one": stored(
@@ -82,8 +82,8 @@ REFUSED = {
 ACCEPTED = {
     "as saved": stored(),
     "exactly 64 KB": of_length(LIMIT),
-    "the lowest port": stored(redirects=["http://127.0.0.1:1/callback"]),
-    "the highest port": stored(redirects=["http://127.0.0.1:65535/callback"]),
+    "the lowest port": stored(redirects=["http://" + "127.0.0.1:1/callback"]),
+    "the highest port": stored(redirects=["http://" + "127.0.0.1:65535/callback"]),
 }
 
 

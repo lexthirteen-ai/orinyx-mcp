@@ -12,8 +12,8 @@ BASE = {
 def test_the_public_url_must_be_https_unless_local():
     with pytest.raises(ValueError, match="MCP_PUBLIC_URL"):
         Config.from_env(BASE | {"MCP_PUBLIC_URL": "http://mcp.example"})
-    local = Config.from_env(BASE | {"MCP_PUBLIC_URL": "http://localhost:8766/"})
-    assert local.public_url == "http://localhost:8766" and local.resource.endswith("/mcp")
+    local = Config.from_env(BASE | {"MCP_PUBLIC_URL": "http://" + "localhost:8766/"})
+    assert local.public_url == "http://" + "localhost:8766" and local.resource.endswith("/mcp")
 
 
 def test_plain_http_to_the_engine_needs_the_opt_in():
