@@ -3,7 +3,23 @@
 All notable changes to this project are recorded here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.1.7] - 2026-12-13
+
+### Changed
+
+- Verifying free-text orders now shows a medication identity row for each order beside its dose,
+  route and frequency rows, with how the name was matched and its citation: the FDA label's SPL
+  set ID and effective date. Saved runs show it the same way.
+- The package author is now listed as Orinyx.
+- The README, quickstart and troubleshooting page no longer describe creating your own API key.
+  API access with a key is a paid product and is not open yet; sign up at
+  [orinyx.io/developers](https://orinyx.io/developers) to hear when it opens. For a live check,
+  use the hosted connector or `orinyx login`.
+- The welcome-email step describes the set-password link as it works today: it keeps working
+  until you set a password or it expires, two days after it was sent.
+- The hosted connector section says that your client registers itself and that Orinyx does not
+  issue client IDs or client secrets. The troubleshooting page has a row for a client that asks
+  for one.
 
 ### Fixed
 
@@ -11,6 +27,13 @@ All notable changes to this project are recorded here. The format is based on
   commands now use the default API, `https://orinyx-api.fly.dev`, as a saved login already did.
   Before, they stopped with `Set ORINYX_API_URL and ORINYX_API_KEY in the environment.`, which
   did not match the MCP Registry entry's note that the URL can be left unset.
+- A not-verified (abstain) row now shows its citation when the API returns one, in the MCP
+  table and in the `orinyx` commands' plain text. Before, it showed its reason without the
+  source. The row is still not verified; the citation names the source behind the reason.
+- A backslash typed straight before a pipe can no longer break a row of the MCP results
+  table. Before, such text could push a row's cells out of their columns, so a not-verified
+  row could read as supported in the table. The counts above the table and the warnings
+  under it were not affected.
 
 ## [0.1.6] - 2026-11-23
 
@@ -233,7 +256,9 @@ drug, and combination products. Most show up as a NOT VERIFIED row, a refused or
 total that was not checked, so a missing flag is never evidence that an order is safe. See
 [Known limits](docs/RELEASE_NOTES_2026-11-02.md#known-limits).
 
-[Unreleased]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.6...v0.1.7
+[0.1.6]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.2...v0.1.3
