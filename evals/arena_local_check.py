@@ -12,8 +12,8 @@ It launches `python -m orinyx_mcp` over stdio with the Arena tools on, then:
 3. reads the battle back through the MCP tool;
 4. submits one structured answer and reads the receipt status;
 5. reads the battle's events through the MCP tool, requires sequence numbers that run from 1
-   without a gap, resumes from the middle and requires exactly the rest, and requires the
-   battle in the MCP battle list;
+   without a gap, resumes from the middle and requires the rest (plus any event added since),
+   and requires the battle in the MCP battle list;
 6. with `--outsider-key-env`, requires the same battle and its events to be a 404 for a key of
    another organization (or one off the tester list);
 7. with `--db-url`, requires the battle row to exist and the clinical tables
@@ -57,6 +57,16 @@ def _failed(result) -> bool:
 
 def _text(result) -> str:
     return "\n".join(getattr(part, "text", "") for part in result.content)
+
+
+def _resumes(first: list[dict], middle: int, resumed: list[dict]) -> bool:
+    """The resumed read repeats the first read's tail. Events added between the two reads may
+    follow it, numbered on without a gap."""
+    rest = first[middle:]
+    sequences = [event["sequence"] for event in resumed]
+    return resumed[: len(rest)] == rest and sequences == list(
+        range(middle + 1, middle + 1 + len(resumed))
+    )
 
 
 def _counts(db_url: str) -> dict[str, int]:
@@ -153,7 +163,7 @@ async def check(outsider_key_env: str | None, db_url: str | None) -> int:
         )
         step(
             "5 events resume from a cursor",
-            not _failed(resumed) and json.loads(_text(resumed))["events"] == rows[middle:],
+            not _failed(resumed) and _resumes(rows, middle, json.loads(_text(resumed))["events"]),
             f"after {middle}",
         )
         listed = await session.call_tool("list_arena_battles", {})
