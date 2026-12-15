@@ -357,12 +357,24 @@ def get_report(client: OrinyxClient, *, battle_id: str) -> str:
     return _encoded(data)
 
 
+def watch_battle(client: OrinyxClient, *, battle_id: str | None = None) -> str:
+    """What the window opens on: one battle's status without its challenge text, or the list."""
+    if battle_id is None:
+        return list_battles(client)
+    battle = json.loads(get_battle(client, battle_id=battle_id))
+    shown = ("battleId", "status", "domain", "clinicalVerdict")
+    return _encoded({name: battle[name] for name in shown if name in battle})
+
+
 def register_arena_tools(
     server: Any, client_for: Callable[[], OrinyxClient], spectator_origin: str = ""
 ) -> None:
     """Register only after deployment explicitly enables the Arena endpoint contract."""
     if spectator_origin:
         _spectator_origin(spectator_origin)
+    from mcp.types import CallToolResult
+
+    from orinyx_mcp.arena_window import WINDOW_META, in_window
     from orinyx_mcp.server import _calling
 
     @server.tool()
@@ -476,3 +488,13 @@ def register_arena_tools(
         """Read the engine's authoritative Arena report after evaluation."""
         with _calling(client_for) as client:
             return get_report(client, battle_id=battle_id)
+
+    @server.tool(meta=WINDOW_META)
+    def watch_arena_battle(battle_id: str | None = None) -> Annotated[CallToolResult, str]:
+        """Open a watch-only window on a synthetic Arena battle your account can access, or on
+        your list of battles when no battle_id is given. Call it once per battle: the window
+        keeps itself up to date. It never starts, answers or changes a battle. The text result
+        carries no challenge or answer text; where no window opens, follow the battle with
+        get_arena_battle_events."""
+        with _calling(client_for) as client:
+            return in_window(watch_battle(client, battle_id=battle_id))

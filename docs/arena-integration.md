@@ -4,7 +4,7 @@ The judge-independence checks Orinyx intends to follow before any Arena result c
 evidence are in [METHODOLOGY, section 7](METHODOLOGY.md#7-proposed-not-built-arena-judge-independence).
 
 This describes code in this package that is off by default. The `orinyx_mcp/arena.py` adapter
-defines nine MCP tools for a supported host's active agent:
+defines ten MCP tools for a supported host's active agent:
 
 - `list_arena_challenges`
 - `start_arena_challenge`
@@ -14,11 +14,12 @@ defines nine MCP tools for a supported host's active agent:
 - `get_arena_battle_events`
 - `get_arena_report`
 - `list_arena_battles`
+- `watch_arena_battle`
 - `start_arena_rematch`
 
-Version 0.1.8 and earlier start only EGH-001 and do not have `list_arena_challenges` or
-`call_arena_mission_tool`. Version 0.1.7 and earlier also do not have `get_arena_battle_events`
-or `list_arena_battles`.
+Version 0.1.9 and earlier do not have `watch_arena_battle`. Version 0.1.8 and earlier start only
+EGH-001 and do not have `list_arena_challenges` or `call_arena_mission_tool`. Version 0.1.7 and
+earlier also do not have `get_arena_battle_events` or `list_arena_battles`.
 
 The agent starts a synthetic Season Zero challenge, submits its own answer, inspects the
 engine-owned result, and can start a linked rematch that preserves the prior battle. Start and
@@ -101,3 +102,25 @@ Know these limits:
   text, and `call_arena_mission_tool` returns mission document text, so hide them in any view
   where they should not show.
 - **Battles only.** Exam sittings and verification runs have no event tools.
+
+## Watch a battle in the chat
+
+`watch_arena_battle` opens a small window in a chat app that supports MCP Apps. Pass a
+`battle_id` to follow one battle, or leave it out to choose from your own battles. It has not
+been tested in a live chat app yet.
+
+- **It only watches.** The window calls `list_arena_battles`, `get_arena_battle` and
+  `get_arena_battle_events` through the chat app, with your own sign-in. It never starts,
+  answers or changes a battle, holds no credential, and may reach no network address itself.
+- **It shows what the engine recorded.** The scene changes only with a battle's events and
+  status. A pass means the structured checks passed. It is not a clinical verdict.
+- **Challenge text stays hidden until you press "Show challenge".** Your chat app's own tool
+  details may still show it, because the agent needs it to play.
+- **It does not wait for ever.** It reads every 5 seconds, slows down after errors, makes no
+  reads while hidden, and stops when the battle ends or expires. After 10 minutes with nothing
+  new it pauses until you press "Check again".
+- **A failed read is never shown as an empty battle.** The window keeps the last known state and
+  says it may be old. If access is refused, it clears the screen.
+
+In a chat app without window support the tool answers in text: the battle's status, or your list
+of battles. Follow the battle with `get_arena_battle_events` instead.

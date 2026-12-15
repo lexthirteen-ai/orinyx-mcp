@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orinyx Arena</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    --ink: var(--color-text-primary, light-dark(#17171c, #f6f5f1));
+    --soft: var(--color-text-secondary, light-dark(#55545c, #bebdc7));
+    --line: var(--color-border-primary, light-dark(#8b8a94, #7a7a96));
+    --field: var(--color-background-secondary, light-dark(#f1f0ec, #14142b));
+    --ship: var(--color-text-info, light-dark(#0d5c78, #66cdf0));
+    --foe: var(--color-text-warning, light-dark(#96400a, #f5a15e));
+    margin: 0; padding: 0.875rem; color: var(--ink);
+    font: 0.875rem/1.5 var(--font-sans, system-ui, sans-serif); overflow-wrap: anywhere;
+  }
+  header, .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  header { justify-content: space-between; }
+  .brand { font-weight: 700; letter-spacing: 0.08em; }
+  .tag { border: 1px solid var(--line); border-radius: 7px; padding: 0.1rem 0.5rem; font-size: 0.75rem; }
+  h1 { font-size: 1.05rem; margin: 0.75rem 0 0.5rem; }
+  h2 { font-size: 0.875rem; margin: 0.75rem 0 0.25rem; }
+  p { margin: 0.35rem 0; }
+  .soft { color: var(--soft); }
+  .alert { border-inline-start: 3px solid var(--foe); padding-inline-start: 0.6rem; }
+  button {
+    font: inherit; color: inherit; background: transparent; cursor: pointer;
+    border: 1px solid var(--line); border-radius: 7px; padding: 0.35rem 0.75rem; min-height: 2rem;
+  }
+  button:hover { background: var(--field); }
+  button:disabled { opacity: 0.6; cursor: default; }
+  :focus-visible { outline: 2px solid var(--ship); outline-offset: 2px; }
+  #scene { background: var(--field); border: 1px solid var(--line); border-radius: 7px; }
+  #scene svg { display: block; width: 100%; height: 10.5rem; }
+  #foe { fill: var(--foe); transition: transform 0.6s, opacity 0.6s; }
+  #ship { fill: var(--ship); }
+  #shot { stroke: var(--ship); stroke-width: 2; stroke-dasharray: 4 3; visibility: hidden; }
+  #hold { fill: none; stroke: var(--foe); stroke-dasharray: 4 3; visibility: hidden; }
+  [data-scene="checking"] #shot, [data-scene="pass"] #shot { visibility: visible; }
+  [data-scene="pass"] #foe { opacity: 0.35; }
+  [data-scene="fail"] #foe { transform: translate(62px, 46px); }
+  [data-scene="held"] #hold { visibility: visible; }
+  [data-scene="stopped"] #foe, [data-scene="stopped"] #ship { opacity: 0.4; }
+  #headline { font-weight: 600; text-align: center; padding: 0 0.75rem 0.6rem; margin: 0; }
+  #steps { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.35rem; padding: 0; margin: 0.6rem 0; }
+  #steps li { border-top: 3px solid var(--line); padding-top: 0.25rem; font-size: 0.8rem; }
+  #steps li[data-step="done"] { border-color: var(--ship); }
+  #steps li[data-step="now"] { border-top-style: dashed; border-color: var(--ship); font-weight: 600; }
+  #steps small { display: block; font-weight: 400; color: var(--soft); }
+  #events { padding-inline-start: 1.4rem; max-height: 14rem; overflow: auto; margin: 0.35rem 0; }
+  #events time { color: var(--soft); margin-inline-start: 0.4rem; }
+  #battles { list-style: none; padding: 0; margin: 0.4rem 0; display: grid; gap: 0.35rem; }
+  #battles button { width: 100%; text-align: start; }
+  #battles small { display: block; color: var(--soft); }
+  pre { white-space: pre-wrap; font: 0.8rem/1.5 var(--font-mono, ui-monospace, monospace); margin: 0.35rem 0; }
+  @media (prefers-reduced-motion: reduce) { #foe { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">ORINYX ARENA</span>
+  <span class="row"><span class="tag">Synthetic challenge</span><span class="tag">Not a clinical verdict</span></span>
+</header>
+<main>
+  <p id="notice" role="status" class="soft">Connecting…</p>
+  <p id="problem" role="alert" class="alert" hidden></p>
+  <div class="row"><button id="again" hidden>Check again</button></div>
+
+  <section id="battle" aria-label="Battle" hidden>
+    <h1 id="title"></h1>
+    <div id="scene">
+      <svg viewBox="0 0 320 150" aria-hidden="true" preserveAspectRatio="xMidYMid meet">
+        <rect id="hold" x="132" y="10" width="56" height="46" rx="5" />
+        <g id="foe" shape-rendering="crispEdges">
+          <path d="M148 18h6v6h-6zM166 18h6v6h-6zM142 24h36v18h-36zM136 30h6v18h-6zM178 30h6v18h-6zM148 42h6v6h-6zM166 42h6v6h-6z" />
+          <path d="M149 29h6v6h-6zM165 29h6v6h-6z" fill="var(--field)" />
+        </g>
+        <path id="shot" d="M160 112V56" />
+        <path id="ship" shape-rendering="crispEdges" d="M157 114h6v8h-6zM148 122h24v8h-24zM136 130h48v8h-48z" />
+      </svg>
+      <p id="headline"></p>
+    </div>
+    <ol id="steps" aria-label="Steps"></ol>
+    <div id="reasons"></div>
+    <div class="row">
+      <button id="timeline-toggle" aria-expanded="false" aria-controls="timeline">Timeline</button>
+      <button id="challenge-toggle" aria-expanded="false" aria-controls="challenge">Show challenge</button>
+      <button id="list-battles">My battles</button>
+    </div>
+    <section id="timeline" aria-label="Timeline" hidden>
+      <p id="missing" class="soft" hidden>Some earlier steps are missing here. The state above is current.</p>
+      <ol id="events"></ol>
+    </section>
+    <section id="challenge" aria-label="Challenge text" hidden></section>
+  </section>
+
+  <section id="picker" aria-label="My battles" hidden>
+    <h2>My battles</h2>
+    <p id="picker-note" class="soft"></p>
+    <ul id="battles"></ul>
+  </section>
+</main>
+
+<script id="reader">
+// How the window reads a battle. It grades nothing: every state below is the engine's own.
+const ArenaReader = (() => {
+  const POLL_MS = 5000, SLOWEST_MS = 60000, QUIET_MS = 600000, SNAPSHOT_EVERY = 6;
+  const REFUSED = [401, 403, 404];
+  const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  const text = (value) => (typeof value === "string" && value ? value : null);
+
+  function decode(result) {
+    const parts = Array.isArray(result?.content) ? result.content : [];
+    const body = parts.filter((part) => part?.type === "text").map((part) => part.text).join("\n");
+    if (result?.isError) {
+      const status = Number(body.match(/\((\d{3})\)/)?.[1]) || undefined;
+      throw Object.assign(new Error("The read failed"), { status });
+    }
+    return JSON.parse(body);
+  }
+
+  /** The parts of a snapshot the window shows. The challenge text is left behind here. */
+  function battleFrom(data, battleId) {
+    if (!object(data) || data.battleId !== battleId || data.domain !== "arena_source_challenge" ||
+        data.clinicalVerdict !== false || !Number.isSafeInteger(data.cursor) || data.cursor < 0 ||
+        !["open", "completed", "cancelled"].includes(data.status) || !Array.isArray(data.attempts)) {
+      throw new Error("The battle record could not be read");
+    }
+    const agent = data.attempts.find((attempt) => object(attempt) && attempt.participant !== "human");
+    const result = object(agent?.result) ? agent.result : null;
+    return {
+      battleId, status: data.status, cursor: data.cursor,
+      title: text(data.challenge?.title) ?? "Arena battle",
+      rematch: Boolean(data.parentBattleId),
+      attempt: agent ? {
+        status: String(agent.status), responseReceived: agent.responseReceived === true,
+        startedAt: text(agent.startedAt), receivedAt: text(agent.receivedAt),
+        result: result && {
+          outcome: text(result.outcome), outcomeText: text(result.outcomeText),
+          challengeResult: { reasonText: text(result.challengeResult?.reasonText) },
+        },
+      } : null,
+    };
+  }
+
+  const over = (battle) => battle.status !== "open" ||
+    ["resolved", "failed", "expired"].includes(battle.attempt?.status);
+
+  function steps(battle) {
+    const attempt = battle.attempt;
+    if (!attempt) return ["now", "todo", "todo", "todo"];
+    if (attempt.result) return ["done", "done", "done", "done"];
+    if (attempt.status === "failed") return ["done", "done", "stopped", "todo"];
+    if (over(battle)) return ["done", attempt.responseReceived ? "done" : "stopped", "todo", "todo"];
+    if (!attempt.responseReceived) return ["done", "now", "todo", "todo"];
+    return ["done", "done", "now", "todo"];
+  }
+
+  function headline(battle) {
+    const attempt = battle.attempt;
+    if (attempt?.result) {
+      return { pass: "Passed the structured checks", fail: "Did not pass", undetermined: "Undetermined",
+        unparsed: "The answer could not be read" }[attempt.result.outcome] ?? "Result recorded";
+    }
+    if (attempt?.status === "failed") return "The check stopped with an error. No result.";
+    if (attempt?.status === "expired") return "Expired with no answer";
+    if (over(battle)) return "Ended with no result";
+    if (attempt?.status === "evaluating") return "Checking the answer";
+    if (attempt?.responseReceived) return "Answer received, not checked yet";
+    return attempt ? "Waiting for the agent" : "Starting";
+  }
+
+  function scene(battle) {
+    const attempt = battle.attempt;
+    if (attempt?.result) return { pass: "pass", fail: "fail" }[attempt.result.outcome] ?? "held";
+    if (over(battle)) return "stopped";
+    return attempt?.status === "evaluating" ? "checking" : "waiting";
+  }
+
+  function reasons(battle) {
+    const result = battle.attempt?.result;
+    return [...new Set([result?.challengeResult?.reasonText, result?.outcomeText].filter(Boolean))];
+  }
+
+  const NAMES = {
+    battle_started: "Battle started", attempt_started: "Challenge given",
+    response_received: "Answer received", evaluation_started: "Checking started",
+    attempt_resolved: "Result recorded", attempt_failed: "Check stopped with an error",
+    attempt_expired: "Time ran out", battle_completed: "Battle completed",
+    battle_cancelled: "Battle cancelled", tool_called: "Tool used",
+  };
+  function eventName(type) {
+    const words = type.replaceAll("_", " ").trim();
+    return Object.hasOwn(NAMES, type) ? NAMES[type] : words.charAt(0).toUpperCase() + words.slice(1);
+  }
+
+  /** Follow one battle: one read at a time, slower after errors, and never for ever. */
+  function createWatcher({ battleId, call, changed, now, hidden, schedule }) {
+    let phase = "loading", battle = null, events = [], last = 0, earlierMissing = false;
+    let error = null, failures = 0, polls = 0, movedAt = 0, run = 0, cancelTimer = null, active = false;
+
+    const snapshot = async () =>
+      battleFrom(await call("get_arena_battle", { battle_id: battleId }), battleId);
+
+    async function eventsAfter(after) {
+      const page = await call("get_arena_battle_events", { battle_id: battleId, after });
+      const good = Array.isArray(page?.events) && page.events.every((event, index) =>
+        object(event) && event.battleId === battleId && event.sequence === after + index + 1 &&
+        typeof event.type === "string");
+      if (!good) throw Object.assign(new Error("Steps are missing"), { status: 200 });
+      return page.events.map(({ sequence, type, timestamp }) => ({ sequence, type, timestamp }));
+    }
+
+    async function read() {
+      // Nothing is kept until every read of this round has worked.
+      const next = { battle, events, last, earlierMissing };
+      const skip = async (cause) => {
+        // Too old, ahead, or with a gap: carry on from the engine's own position, and say so.
+        if (![200, 410, 422].includes(cause.status)) throw cause;
+        next.battle = await snapshot();
+        next.last = next.battle.cursor;
+        next.earlierMissing = true;
+      };
+      const follow = async () => {
+        const fresh = await eventsAfter(next.last);
+        next.events = [...next.events, ...fresh];
+        next.last += fresh.length;
+        return fresh.length;
+      };
+      if (!next.battle) {
+        next.battle = await snapshot();
+      } else {
+        let fresh = 0;
+        try { fresh = await follow(); } catch (cause) { await skip(cause); }
+        // A battle can expire without an event, so its status is read again now and then.
+        if (fresh || ++polls % SNAPSHOT_EVERY === 0) next.battle = await snapshot();
+      }
+      try {
+        while (next.last < next.battle.cursor && await follow());
+      } catch (cause) { await skip(cause); }
+      return next;
+    }
+
+    async function poll(mine) {
+      cancelTimer = null;
+      if (hidden()) { cancelTimer = schedule(() => poll(mine), POLL_MS); return; }
+      try {
+        const next = await read();
+        if (mine !== run) return;
+        const moved = !battle || next.last !== last || next.battle.cursor !== battle.cursor ||
+          next.battle.status !== battle.status || next.battle.attempt?.status !== battle.attempt?.status;
+        ({ battle, events, last, earlierMissing } = next);
+        if (moved) movedAt = now();
+        failures = 0; error = null; phase = "watching";
+      } catch (cause) {
+        if (mine !== run) return;
+        failures += 1; error = cause;
+        if (REFUSED.includes(cause?.status)) {
+          battle = null; events = []; last = 0; earlierMissing = false; phase = "refused";
+        }
+      }
+      if (phase !== "refused") {
+        if (battle && over(battle) && !error) phase = "ended";
+        else if (now() - movedAt >= QUIET_MS) phase = "quiet";
+        else cancelTimer = schedule(() => poll(mine), Math.min(SLOWEST_MS, POLL_MS * 2 ** failures));
+      }
+      active = cancelTimer !== null;
+      changed();
+    }
+
+    function stop() { run += 1; active = false; cancelTimer?.(); cancelTimer = null; }
+    return {
+      stop,
+      start() {
+        if (active) return; // already following: a second start never adds a second read
+        stop();
+        active = true;
+        movedAt = now(); failures = 0; error = null; phase = battle ? "watching" : "loading";
+        // The refreshed read below decides the status again, even if no event came.
+        polls = SNAPSHOT_EVERY - 1;
+        void poll(run);
+      },
+      useCall(other) { call = other; },
+      view: () => ({ phase, battle, events, earlierMissing, error, stale: Boolean(error && battle) }),
+    };
+  }
+
+  return { createWatcher, decode, steps, headline, scene, reasons, eventName, REFUSED };
+})();
+</script>
+
+<script id="screen">
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const make = (tag, words) => {
+    const node = document.createElement(tag);
+    if (words !== undefined) node.textContent = words; // always text, never markup
+    return node;
+  };
+  const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  const STEPS = ["Started", "Answered", "Checking", "Result"];
+  const STEP_WORDS = { done: "done", now: "now", todo: "not yet", stopped: "stopped" };
+  const CALL_TIMEOUT_MS = 30000;
+
+  // --- the chat app ---------------------------------------------------------------------------
+  let connected = false, canRead = false, closed = false, requestId = 0;
+  const pending = new Map();
+  const post = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  function request(method, params) {
+    return new Promise((resolve, reject) => {
+      const id = ++requestId;
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error("No reply from the chat app"));
+      }, CALL_TIMEOUT_MS);
+      pending.set(id, { resolve, reject, timer });
+      post({ id, method, params });
+    });
+  }
+  const call = async (name, args) =>
+    ArenaReader.decode(await request("tools/call", { name, arguments: args }));
+
+  function theme(context) {
+    const root = document.documentElement;
+    if (context?.theme === "light" || context?.theme === "dark") root.style.colorScheme = context.theme;
+    for (const [name, value] of Object.entries(context?.styles?.variables ?? {})) {
+      if (name.startsWith("--") && typeof value === "string") root.style.setProperty(name, value);
+    }
+  }
+
+  // --- what is on screen ----------------------------------------------------------------------
+  let watcher = null, watching = null, listing = 0, showing = 0;
+
+  function say(words, problem) {
+    $("notice").textContent = words ?? "";
+    $("notice").hidden = !words;
+    $("problem").textContent = problem ?? "";
+    $("problem").hidden = !problem;
+  }
+  const refusedWords = (status) => status === 401
+    ? "Your sign-in has ended. Connect to Orinyx again, then reopen this window."
+    : "This battle could not be opened. It may not exist, or your account may not have access.";
+
+  function hideChallenge() {
+    showing += 1;
+    $("challenge").replaceChildren();
+    $("challenge").hidden = true;
+    $("challenge-toggle").setAttribute("aria-expanded", "false");
+    $("challenge-toggle").textContent = "Show challenge";
+    $("challenge-toggle").disabled = false;
+  }
+
+  function elapsed(from) {
+    const seconds = Math.max(0, Math.round((Date.now() - Date.parse(from)) / 1000));
+    if (!Number.isFinite(seconds)) return "";
+    if (seconds < 60) return ` · ${seconds}s`;
+    return seconds < 3600 ? ` · ${Math.floor(seconds / 60)} min` : ` · ${Math.floor(seconds / 3600)} h`;
+  }
+  function drawHeadline() {
+    const view = watcher?.view();
+    if (!view?.battle) return;
+    const waiting = view.phase === "watching" && !view.stale && view.battle.attempt?.status === "started" &&
+      !view.battle.attempt.responseReceived;
+    $("headline").textContent = ArenaReader.headline(view.battle) +
+      (waiting ? elapsed(view.battle.attempt.startedAt) : "");
+  }
+
+  function draw() {
+    const { phase, battle, events, earlierMissing, error, stale } = watcher.view();
+    $("again").hidden = phase !== "quiet";
+    $("battle").hidden = !battle;
+    if (phase === "refused") {
+      hideChallenge();
+      say("", refusedWords(error?.status));
+      $("picker").hidden = true;
+      return;
+    }
+    if (error) {
+      say(phase === "quiet" ? "Stopped checking." : "Trying again…", battle
+        ? "Orinyx could not be reached. This is the last known state, and it may be old."
+        : "The battle could not be read. Nothing is shown, because nothing is known yet.");
+    } else {
+      say({ loading: "Reading the battle…", watching: "Watching", ended: "This battle is over.",
+        quiet: "Nothing new for 10 minutes, so this window stopped checking." }[phase]);
+    }
+    if (!battle) return;
+    $("title").textContent = battle.title + (battle.rematch ? " (rematch)" : "");
+    $("scene").dataset.scene = stale ? "stopped" : ArenaReader.scene(battle);
+    drawHeadline();
+    $("steps").replaceChildren(...ArenaReader.steps(battle).map((state, index) => {
+      const item = make("li", STEPS[index]);
+      item.dataset.step = state;
+      item.append(make("small", STEP_WORDS[state]));
+      return item;
+    }));
+    $("reasons").replaceChildren(...ArenaReader.reasons(battle).map((words) => make("p", words)));
+    $("missing").hidden = !earlierMissing;
+    $("events").replaceChildren(...events.map((event) => {
+      const item = make("li", ArenaReader.eventName(event.type));
+      item.value = event.sequence;
+      const at = new Date(event.timestamp);
+      if (!Number.isNaN(at.getTime())) item.append(make("time", at.toLocaleTimeString()));
+      return item;
+    }));
+  }
+
+  function open(battleId) {
+    listing += 1;
+    watcher?.stop();
+    hideChallenge();
+    watching = battleId;
+    $("picker").hidden = true;
+    watcher = ArenaReader.createWatcher({
+      battleId, call, changed: draw, now: () => performance.now(), hidden: () => document.hidden,
+      schedule(callback, delay) {
+        const timer = setTimeout(callback, delay);
+        return () => clearTimeout(timer);
+      },
+    });
+    draw();
+    if (canRead) watcher.start();
+    else say("", "This chat app cannot refresh the window. Ask your agent to read the battle instead.");
+  }
+
+  function drawList(page) {
+    if (!Array.isArray(page?.data) || page.data.some((row) => !UUID.test(row?.battleId))) {
+      throw new Error("The list could not be read");
+    }
+    const total = page.pagination?.total;
+    $("picker-note").textContent = !page.data.length
+      ? "No battles yet. Ask your agent to start an Arena challenge."
+      : total > page.data.length ? `The newest ${page.data.length} of ${total}.` : "Newest first.";
+    $("battles").replaceChildren(...page.data.map((row) => {
+      const button = make("button", String(row.challengeTitle ?? "Arena battle"));
+      const at = new Date(row.createdAt);
+      const status = { open: "Open", completed: "Completed", cancelled: "Expired or cancelled" }[row.status];
+      button.append(make("small", [status ?? String(row.status),
+        Number.isNaN(at.getTime()) ? "" : at.toLocaleString()].filter(Boolean).join(" · ")));
+      button.addEventListener("click", () => open(row.battleId));
+      const item = make("li");
+      item.append(button);
+      return item;
+    }));
+    $("picker").hidden = false;
+  }
+
+  async function list() {
+    const mine = ++listing;
+    $("list-battles").disabled = true;
+    try {
+      const page = await call("list_arena_battles", { limit: 20, offset: 0 });
+      if (mine === listing) drawList(page);
+    } catch {
+      if (mine !== listing) return;
+      $("battles").replaceChildren();
+      $("picker-note").textContent = "Your battles could not be read. This does not mean there are none.";
+      $("picker").hidden = false;
+    } finally { $("list-battles").disabled = false; }
+  }
+
+  async function toggleChallenge() {
+    if (!$("challenge").hidden) { hideChallenge(); return; }
+    const mine = ++showing, battleId = watching;
+    $("challenge-toggle").disabled = true;
+    const nodes = [];
+    try {
+      const data = await call("get_arena_battle", { battle_id: battleId });
+      if (data?.battleId !== battleId) throw new Error("Another battle");
+      const { assertion, task, prompt, sourceLabel, source } = data.challenge ?? {};
+      for (const [label, words] of [["Claim", assertion], ["Task", task], ["Instructions", prompt]]) {
+        if (typeof words === "string") nodes.push(make("h2", label), make("p", words));
+      }
+      const lines = Array.isArray(source) ? source.filter((line) => typeof line === "string").join("\n") : source;
+      if (typeof lines === "string" && lines) {
+        nodes.push(make("h2", typeof sourceLabel === "string" ? sourceLabel : "Source"), make("pre", lines));
+      }
+      if (!nodes.length) nodes.push(make("p", "This battle has no challenge text to show."));
+    } catch {
+      nodes.splice(0, nodes.length, make("p", "The challenge text could not be read."));
+    }
+    if (mine !== showing) return;
+    $("challenge").replaceChildren(...nodes);
+    $("challenge").hidden = false;
+    $("challenge-toggle").disabled = false;
+    $("challenge-toggle").setAttribute("aria-expanded", "true");
+    $("challenge-toggle").textContent = "Hide challenge";
+  }
+
+  $("again").addEventListener("click", () => { watcher.start(); draw(); });
+  $("list-battles").addEventListener("click", list);
+  $("challenge-toggle").addEventListener("click", toggleChallenge);
+  $("timeline-toggle").addEventListener("click", () => {
+    $("timeline").hidden = !$("timeline").hidden;
+    $("timeline-toggle").setAttribute("aria-expanded", String(!$("timeline").hidden));
+  });
+  const ticking = setInterval(drawHeadline, 1000);
+
+  // --- messages from the chat app -------------------------------------------------------------
+  function opened(result) {
+    try {
+      const data = ArenaReader.decode(result);
+      if (UUID.test(data?.battleId)) { open(data.battleId); return; }
+      drawList(data);
+      say("Choose a battle to watch.");
+    } catch (cause) {
+      say("", ArenaReader.REFUSED.includes(cause?.status)
+        ? refusedWords(cause.status) : "The battle could not be read. Ask your agent to try again.");
+    }
+  }
+  function close() {
+    closed = true;
+    watcher?.stop();
+    clearInterval(ticking);
+    sizes.disconnect();
+    for (const { timer } of pending.values()) clearTimeout(timer);
+    pending.clear();
+  }
+  const sizes = new ResizeObserver(() => post({ method: "ui/notifications/size-changed",
+    params: { width: Math.ceil(document.documentElement.scrollWidth),
+      height: Math.ceil(document.body.getBoundingClientRect().height) } }));
+
+  window.addEventListener("message", ({ source, data: message }) => {
+    if (closed || source !== window.parent || message?.jsonrpc !== "2.0") return;
+    if (message.method === undefined) {
+      const waiting = pending.get(message.id);
+      if (!waiting) return;
+      pending.delete(message.id);
+      clearTimeout(waiting.timer);
+      if (message.error) waiting.reject(new Error("The chat app refused the read"));
+      else waiting.resolve(message.result);
+    } else if (message.method === "ping") {
+      post({ id: message.id, result: {} });
+    } else if (message.method === "ui/resource-teardown") {
+      close();
+      post({ id: message.id, result: {} });
+    } else if (!connected) {
+      return;
+    } else if (message.method === "ui/notifications/tool-result") {
+      opened(message.params);
+    } else if (message.method === "ui/notifications/tool-cancelled") {
+      if (!watcher) say("", "The request was cancelled, so no battle was opened.");
+    } else if (message.method === "ui/notifications/host-context-changed") {
+      theme(message.params);
+    }
+  });
+
+  if (window.parent === window) {
+    say("", "This page works only inside a chat app connected to Orinyx.");
+  } else {
+    request("ui/initialize", { appInfo: { name: "Orinyx Arena", version: "1.0.0" },
+      appCapabilities: {}, protocolVersion: "2026-01-26" }).then((host) => {
+      connected = true;
+      canRead = Boolean(host?.hostCapabilities?.serverTools);
+      theme(host?.hostContext);
+      say("Waiting for a battle…");
+      post({ method: "ui/notifications/initialized" });
+      sizes.observe(document.body);
+    }).catch(() => say("", "The chat app did not answer. Reopen this window."));
+  }
+})();
+</script>
+</body>
+</html>

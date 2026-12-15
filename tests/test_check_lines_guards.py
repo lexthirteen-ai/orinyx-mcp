@@ -27,7 +27,7 @@ SURFACE = json.loads(
 KNOWN_LABELS = ("Medication Claims", "Semantic Mapping", "Source Evidence")
 
 
-# The two Arena reads added after v0.1.1, with their exact input schemas.
+# The three Arena reads added after v0.1.1, with their exact input schemas.
 ARENA_READS_ADDED = {
     "get_arena_battle_events": {
         "title": "get_arena_battle_eventsArguments",
@@ -55,6 +55,17 @@ ARENA_READS_ADDED = {
                 "minimum": 0,
                 "title": "Offset",
                 "type": "integer",
+            },
+        },
+    },
+    "watch_arena_battle": {
+        "title": "watch_arena_battleArguments",
+        "type": "object",
+        "properties": {
+            "battle_id": {
+                "anyOf": [{"type": "string"}, {"type": "null"}],
+                "default": None,
+                "title": "Battle Id",
             },
         },
     },
