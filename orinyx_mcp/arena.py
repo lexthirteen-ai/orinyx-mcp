@@ -11,7 +11,9 @@ import json
 import re
 import uuid
 from collections.abc import Callable
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from orinyx_mcp.client import OrinyxApiError, OrinyxClient
 from orinyx_mcp.config import ConfigError, split_config_url
@@ -19,6 +21,22 @@ from orinyx_mcp.config import ConfigError, split_config_url
 CHALLENGES = frozenset({"EGH-001"})
 CONTEXTS = frozenset({"source"})
 _MAX_ANSWER = 16_000
+# The engine's names for the challenge's and the answer's own text. The list and the events
+# never carry them; `get_arena_battle` is the read that returns the challenge.
+_HIDDEN_TEXT = frozenset(
+    {
+        "answer",
+        "answerSchema",
+        "assertion",
+        "challenge",
+        "missingEvidence",
+        "packet",
+        "prompt",
+        "rationale",
+        "source",
+        "sourceLabel",
+    }
+)
 
 
 def _uuid(value: str, label: str) -> str:
@@ -190,6 +208,60 @@ def get_battle(client: OrinyxClient, *, battle_id: str) -> str:
     return _encoded(data)
 
 
+def _without_text(data: dict[str, Any]) -> None:
+    """Refuse a response that carries challenge or answer text anywhere, not only in its rows;
+    never edit the engine's result."""
+    pending: list[Any] = [data]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            if not _HIDDEN_TEXT.isdisjoint(value):
+                raise OrinyxApiError(
+                    200, "invalid_response", "challenge or answer text in this read was withheld"
+                )
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+
+
+def get_battle_events(client: OrinyxClient, *, battle_id: str, after: int = 0) -> str:
+    battle_id = _uuid(battle_id, "battle_id")
+    data = _object(client, "GET", f"/v1/arena/battles/{battle_id}/events", params={"after": after})
+    events = data.get("events")
+    if not isinstance(events, list):
+        raise OrinyxApiError(200, "invalid_response", "missing battle events")
+    # The engine numbers events without gaps, so a gap here is a lost event, not a quiet one.
+    for expected, event in enumerate(events, after + 1):
+        if not isinstance(event, dict) or _identity(event, "battleId") != battle_id:
+            raise OrinyxApiError(200, "invalid_response", "unexpected battle event identity")
+        if not client._is_int(event.get("sequence")) or event["sequence"] != expected:
+            raise OrinyxApiError(200, "invalid_response", "unexpected battle event sequence")
+        if not isinstance(event.get("type"), str):
+            raise OrinyxApiError(200, "invalid_response", "unexpected battle event type")
+    _without_text(data)
+    return _encoded(data)
+
+
+def list_battles(client: OrinyxClient, *, limit: int = 20, offset: int = 0) -> str:
+    data = _object(client, "GET", "/v1/arena/battles", params={"limit": limit, "offset": offset})
+    battles, page = data.get("data"), data.get("pagination")
+    if (
+        not isinstance(battles, list)
+        or not isinstance(page, dict)
+        or (page.get("limit"), page.get("offset")) != (limit, offset)
+        or not client._is_int(page.get("total"))
+        or page["total"] < 0
+        or len(battles) > limit
+    ):
+        raise OrinyxApiError(200, "invalid_response", "unexpected battle list page")
+    for battle in battles:
+        if not isinstance(battle, dict):
+            raise OrinyxApiError(200, "invalid_response", "unexpected battle list entry")
+        _identity(battle, "battleId")
+    _without_text(data)
+    return _encoded(data)
+
+
 def get_report(client: OrinyxClient, *, battle_id: str) -> str:
     battle_id = _uuid(battle_id, "battle_id")
     data = _object(client, "GET", f"/v1/arena/battles/{battle_id}/report")
@@ -250,6 +322,27 @@ def register_arena_tools(
         """Read the engine's authorized battle snapshot and event cursor."""
         with _calling(client_for) as client:
             return get_battle(client, battle_id=battle_id)
+
+    @server.tool()
+    def get_arena_battle_events(battle_id: str, after: Annotated[int, Field(ge=0)] = 0) -> str:
+        """Read the engine's events for a battle your account can access, in order, starting
+        after a sequence number. For the next page pass the last sequence you received; an
+        empty page means no new events. A battle that expires sends no event, so check its
+        status with list_arena_battles instead of waiting for one. If the engine answers that
+        the cursor is too old, read get_arena_battle and resume from its cursor. Carries no
+        challenge or answer text."""
+        with _calling(client_for) as client:
+            return get_battle_events(client, battle_id=battle_id, after=after)
+
+    @server.tool()
+    def list_arena_battles(
+        limit: Annotated[int, Field(ge=1, le=100)] = 20,
+        offset: Annotated[int, Field(ge=0, le=1_000_000)] = 0,
+    ) -> str:
+        """List the Arena battles your account can access, newest first, a page at a time.
+        Carries no challenge or answer text."""
+        with _calling(client_for) as client:
+            return list_battles(client, limit=limit, offset=offset)
 
     @server.tool()
     def get_arena_report(battle_id: str) -> str:

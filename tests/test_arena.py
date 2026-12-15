@@ -5,7 +5,15 @@ import uuid
 
 import httpx
 import pytest
-from orinyx_mcp.arena import get_battle, get_report, start_challenge, start_rematch, submit_answer
+from orinyx_mcp.arena import (
+    get_battle,
+    get_battle_events,
+    get_report,
+    list_battles,
+    start_challenge,
+    start_rematch,
+    submit_answer,
+)
 from orinyx_mcp.client import OrinyxApiError, OrinyxClient
 
 BATTLE = "97e5f2f9-0f10-471e-8bdd-5ac4a1438746"
@@ -218,6 +226,129 @@ def test_snapshot_and_report_are_engine_reads_without_client_reinterpretation():
     assert paths == [f"/v1/arena/battles/{BATTLE}", f"/v1/arena/battles/{BATTLE}/report"]
 
 
+OTHER = "11111111-1111-4111-8111-111111111111"
+
+
+def _event(sequence=3, **extra):
+    return {"battleId": BATTLE, "sequence": sequence, "type": "attempt_started", **extra}
+
+
+def _page(rows, **pagination):
+    return {"data": rows, "pagination": {"total": 3, "limit": 20, "offset": 0, **pagination}}
+
+
+def test_battle_events_are_returned_as_the_engine_sent_them():
+    """A structured pass is not a complete catch, and the adapter never regrades it."""
+    result = {"outcome": "pass", "gameplay": {"completeCatch": False}}
+    body = {"events": [_event(3), _event(4, type="attempt_resolved", result=result)]}
+
+    def handler(request):
+        assert request.method == "GET"
+        assert request.url.path == f"/v1/arena/battles/{BATTLE}/events"
+        assert dict(request.url.params) == {"after": "2"}
+        return httpx.Response(200, json=body)
+
+    assert json.loads(get_battle_events(_client(handler), battle_id=BATTLE, after=2)) == body
+
+
+@pytest.mark.parametrize(
+    "events, error",
+    [
+        (None, "missing battle events"),
+        ([None], "unexpected battle event identity"),
+        ([{**_event(), "battleId": OTHER}], "unexpected battle event identity"),
+        ([_event(2)], "unexpected battle event sequence"),
+        ([_event(True)], "unexpected battle event sequence"),
+        ([_event(4)], "unexpected battle event sequence"),  # event 3 is missing
+        ([_event(3), _event(5)], "unexpected battle event sequence"),  # event 4 is missing
+        ([_event(3), _event(3)], "unexpected battle event sequence"),
+        ([{"battleId": BATTLE, "sequence": 3}], "unexpected battle event type"),
+    ],
+)
+def test_battle_events_reject_invalid_engine_responses(events, error):
+    client = _client(lambda _: httpx.Response(200, json={"events": events}))
+    with pytest.raises(OrinyxApiError, match=error):
+        get_battle_events(client, battle_id=BATTLE, after=2)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"data": []},
+        {"pagination": {"total": 0, "limit": 20, "offset": 0}},
+        _page([], limit=5),
+        _page([], offset=1),
+        _page([], total=-1),
+        _page([], total=True),
+        _page([{"battleId": BATTLE}] * 21),
+        _page([None]),
+    ],
+)
+def test_battle_list_rejects_an_unexpected_page(body):
+    client = _client(lambda _: httpx.Response(200, json=body))
+    with pytest.raises(OrinyxApiError, match="unexpected battle list"):
+        list_battles(client)
+
+
+@pytest.mark.parametrize("row", [{}, {"battleId": None}, {"battleId": "not-a-uuid"}])
+def test_battle_list_rejects_a_row_without_a_battle_id(row):
+    client = _client(lambda _: httpx.Response(200, json=_page([{"battleId": BATTLE}, row])))
+    with pytest.raises(OrinyxApiError, match="battleId"):
+        list_battles(client)
+
+
+# Spelled out, not read from the module: dropping a name there must fail here.
+@pytest.mark.parametrize(
+    "field",
+    [
+        "answer",
+        "answerSchema",
+        "assertion",
+        "challenge",
+        "missingEvidence",
+        "packet",
+        "prompt",
+        "rationale",
+        "source",
+        "sourceLabel",
+    ],
+)
+def test_challenge_and_answer_text_is_withheld_from_both_reads(field):
+    """Neither engine route returns this text today. If one ever does, anywhere in the response,
+    the read is refused and the refusal does not repeat the text."""
+    text = "synthetic text that must stay hidden"
+    hidden, nested = {field: text}, {"result": {"items": [{field: {"nested": text}}]}}
+    battle = {"battleId": BATTLE}
+    event_bodies = [
+        {"events": [_event(1, **hidden)]},
+        {"events": [_event(1, **nested)]},
+        {"events": [_event(1)], **hidden},
+        {"events": [], **hidden},
+    ]
+    list_bodies = [
+        _page([{**battle, **hidden}]),
+        _page([{**battle, **nested}]),
+        {**_page([battle]), **hidden},
+        _page([], **hidden),  # inside the pagination object
+    ]
+    reads = [(lambda c: get_battle_events(c, battle_id=BATTLE), body) for body in event_bodies]
+    reads += [(list_battles, body) for body in list_bodies]
+    for read, body in reads:
+        client = _client(lambda _, b=body: httpx.Response(200, json=b))
+        with pytest.raises(OrinyxApiError, match="withheld") as error:
+            read(client)
+        assert text not in str(error.value)
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 410, 422, 429, 503])
+def test_a_refused_read_is_never_an_empty_result(status):
+    client = _client(lambda _: httpx.Response(status, json={"detail": "Read refused."}))
+    for read in (lambda: get_battle_events(client, battle_id=BATTLE), lambda: list_battles(client)):
+        with pytest.raises(OrinyxApiError) as error:
+            read()
+        assert error.value.status == status
+
+
 def test_bad_ids_urls_and_unapproved_challenges_never_make_request():
     def handler(_):
         pytest.fail("invalid input reached API")
@@ -226,6 +357,8 @@ def test_bad_ids_urls_and_unapproved_challenges_never_make_request():
     for bad in ("../audit", "not-a-uuid", "", True):
         with pytest.raises(ValueError):
             get_battle(client, battle_id=bad)
+        with pytest.raises(ValueError):
+            get_battle_events(client, battle_id=bad)
     with pytest.raises(ValueError):
         start_challenge(
             client,
@@ -338,7 +471,9 @@ def test_existing_tool_list_is_unchanged_by_default_and_flag_registers_arena(mon
         "start_arena_rematch",
         "submit_arena_answer",
         "get_arena_battle",
+        "get_arena_battle_events",
         "get_arena_report",
+        "list_arena_battles",
     }
     monkeypatch.delenv("ORINYX_ARENA_ENABLED", raising=False)
     plain = build_server(lambda: None)
