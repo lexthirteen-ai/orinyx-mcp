@@ -290,23 +290,54 @@ def test_battle_list_rejects_an_unexpected_page(body):
         list_battles(client)
 
 
-@pytest.mark.parametrize("field", ["answer", "assertion", "challenge", "prompt", "rationale"])
+@pytest.mark.parametrize("row", [{}, {"battleId": None}, {"battleId": "not-a-uuid"}])
+def test_battle_list_rejects_a_row_without_a_battle_id(row):
+    client = _client(lambda _: httpx.Response(200, json=_page([{"battleId": BATTLE}, row])))
+    with pytest.raises(OrinyxApiError, match="battleId"):
+        list_battles(client)
+
+
+# Spelled out, not read from the module: dropping a name there must fail here.
+@pytest.mark.parametrize(
+    "field",
+    [
+        "answer",
+        "answerSchema",
+        "assertion",
+        "challenge",
+        "missingEvidence",
+        "packet",
+        "prompt",
+        "rationale",
+        "source",
+        "sourceLabel",
+    ],
+)
 def test_challenge_and_answer_text_is_withheld_from_both_reads(field):
-    """Neither engine route returns this text today. If one ever does, the read is refused and
-    the refusal does not repeat the text."""
+    """Neither engine route returns this text today. If one ever does, anywhere in the response,
+    the read is refused and the refusal does not repeat the text."""
     text = "synthetic text that must stay hidden"
-    for hidden in ({field: text}, {"result": {"items": [{field: {"nested": text}}]}}):
-        events = _client(lambda _, h=hidden: httpx.Response(200, json={"events": [_event(1, **h)]}))
-        page = _client(
-            lambda _, h=hidden: httpx.Response(200, json=_page([{"battleId": BATTLE, **h}]))
-        )
-        for read in (
-            lambda c=events: get_battle_events(c, battle_id=BATTLE),
-            lambda c=page: list_battles(c),
-        ):
-            with pytest.raises(OrinyxApiError, match="withheld") as error:
-                read()
-            assert text not in str(error.value)
+    hidden, nested = {field: text}, {"result": {"items": [{field: {"nested": text}}]}}
+    battle = {"battleId": BATTLE}
+    event_bodies = [
+        {"events": [_event(1, **hidden)]},
+        {"events": [_event(1, **nested)]},
+        {"events": [_event(1)], **hidden},
+        {"events": [], **hidden},
+    ]
+    list_bodies = [
+        _page([{**battle, **hidden}]),
+        _page([{**battle, **nested}]),
+        {**_page([battle]), **hidden},
+        _page([], **hidden),  # inside the pagination object
+    ]
+    reads = [(lambda c: get_battle_events(c, battle_id=BATTLE), body) for body in event_bodies]
+    reads += [(list_battles, body) for body in list_bodies]
+    for read, body in reads:
+        client = _client(lambda _, b=body: httpx.Response(200, json=b))
+        with pytest.raises(OrinyxApiError, match="withheld") as error:
+            read(client)
+        assert text not in str(error.value)
 
 
 @pytest.mark.parametrize("status", [401, 403, 404, 410, 422, 429, 503])

@@ -24,7 +24,18 @@ _MAX_ANSWER = 16_000
 # The engine's names for the challenge's and the answer's own text. The list and the events
 # never carry them; `get_arena_battle` is the read that returns the challenge.
 _HIDDEN_TEXT = frozenset(
-    {"answer", "assertion", "challenge", "missingEvidence", "packet", "prompt", "rationale"}
+    {
+        "answer",
+        "answerSchema",
+        "assertion",
+        "challenge",
+        "missingEvidence",
+        "packet",
+        "prompt",
+        "rationale",
+        "source",
+        "sourceLabel",
+    }
 )
 
 
@@ -197,9 +208,10 @@ def get_battle(client: OrinyxClient, *, battle_id: str) -> str:
     return _encoded(data)
 
 
-def _without_text(rows: list[Any]) -> None:
-    """Refuse a page that carries challenge or answer text; never edit the engine's result."""
-    pending = list(rows)
+def _without_text(data: dict[str, Any]) -> None:
+    """Refuse a response that carries challenge or answer text anywhere, not only in its rows;
+    never edit the engine's result."""
+    pending: list[Any] = [data]
     while pending:
         value = pending.pop()
         if isinstance(value, dict):
@@ -226,7 +238,7 @@ def get_battle_events(client: OrinyxClient, *, battle_id: str, after: int = 0) -
             raise OrinyxApiError(200, "invalid_response", "unexpected battle event sequence")
         if not isinstance(event.get("type"), str):
             raise OrinyxApiError(200, "invalid_response", "unexpected battle event type")
-    _without_text(events)
+    _without_text(data)
     return _encoded(data)
 
 
@@ -246,7 +258,7 @@ def list_battles(client: OrinyxClient, *, limit: int = 20, offset: int = 0) -> s
         if not isinstance(battle, dict):
             raise OrinyxApiError(200, "invalid_response", "unexpected battle list entry")
         _identity(battle, "battleId")
-    _without_text(battles)
+    _without_text(data)
     return _encoded(data)
 
 
@@ -315,8 +327,10 @@ def register_arena_tools(
     def get_arena_battle_events(battle_id: str, after: Annotated[int, Field(ge=0)] = 0) -> str:
         """Read the engine's events for a battle your account can access, in order, starting
         after a sequence number. For the next page pass the last sequence you received; an
-        empty page means nothing new yet. If the engine answers that the cursor is too old,
-        read get_arena_battle and resume from its cursor. Carries no challenge or answer text."""
+        empty page means no new events. A battle that expires sends no event, so check its
+        status with list_arena_battles instead of waiting for one. If the engine answers that
+        the cursor is too old, read get_arena_battle and resume from its cursor. Carries no
+        challenge or answer text."""
         with _calling(client_for) as client:
             return get_battle_events(client, battle_id=battle_id, after=after)
 
