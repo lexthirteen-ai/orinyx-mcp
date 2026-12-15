@@ -263,6 +263,90 @@ test("a hidden window makes no reads", async () => {
   assert.ok(source.reads.length > before);
 });
 
+test("coming back after a long time hidden reads the status again before anything else", async () => {
+  const source = engine();
+  const host = await start(source);
+  for (let i = 0; i < 2; i++) await host.next(); // past the early status read
+  host.hidden = true;
+  while (host.now < 30 * MINUTE) await host.next();
+  source.status = "cancelled"; // expired while hidden, with no event
+  source.attempt.status = "expired";
+  host.hidden = false;
+  await host.next();
+  assert.equal(host.watcher.view().phase, "ended");
+  assert.equal(reader.headline(host.watcher.view().battle), "Expired with no answer");
+});
+
+test("coming back to a live battle goes on watching, even if the first read fails", async () => {
+  const source = engine();
+  const host = await start(source);
+  host.hidden = true;
+  while (host.now < 30 * MINUTE) await host.next();
+  host.hidden = false;
+  source.fail.get_arena_battle_events = refusal(503);
+  await host.next();
+  assert.ok(!host.idle());
+  source.fail = {};
+  await host.next();
+  assert.equal(host.watcher.view().phase, "watching");
+  assert.ok(!host.idle());
+});
+
+test("the status is read again before the window pauses", async () => {
+  const source = engine();
+  const host = await start(source);
+  while (!host.idle()) { source.reads.length = 0; await host.next(); }
+  assert.equal(host.watcher.view().phase, "quiet");
+  assert.ok(source.names().includes("get_arena_battle"));
+});
+
+test("checking again keeps the old-state warning until a read works", async () => {
+  const source = engine();
+  const host = await start(source);
+  source.fail.get_arena_battle_events = refusal(503);
+  while (!host.idle()) await host.next();
+  source.fail = {};
+  host.watcher.start();
+  assert.equal(host.watcher.view().phase, "checking");
+  assert.equal(host.watcher.view().stale, true);
+  await settle();
+  assert.equal(host.watcher.view().phase, "watching");
+  assert.equal(host.watcher.view().stale, false);
+});
+
+test("an answer that is not being checked is not shown as being checked", () => {
+  const attempt = { status: "started", responseReceived: true, result: null };
+  assert.deepEqual(reader.steps({ status: "open", attempt }), ["done", "done", "todo", "todo"]);
+});
+
+test("a refusal met by another read clears the battle and stops", async () => {
+  const host = await start(engine());
+  host.watcher.refuse(refusal(401));
+  const view = host.watcher.view();
+  assert.equal(view.phase, "refused");
+  assert.equal(view.error.status, 401);
+  assert.equal(view.battle, null);
+  assert.ok(host.idle());
+});
+
+test("a stopped window starts no further read", async () => {
+  const source = engine();
+  let release;
+  const call = source.call;
+  source.call = async (...args) => {
+    const body = await call(...args);
+    await new Promise((go) => { release = go; });
+    return body;
+  };
+  const host = watch(source);
+  host.watcher.start();
+  await settle();
+  host.watcher.stop();
+  release();
+  await settle();
+  assert.deepEqual(source.names(), ["get_arena_battle"]);
+});
+
 test("a stopped window ignores an answer that arrives late", async () => {
   const source = engine();
   let release;
