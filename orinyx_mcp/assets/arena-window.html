@@ -278,7 +278,7 @@ const ArenaReader = (() => {
       }
       if (phase !== "refused") {
         if (battle && over(battle) && !error) phase = "ended";
-        else if (lastRead) phase = "quiet";
+        else if (lastRead && now() - movedAt >= QUIET_MS) phase = "quiet";
         else cancelTimer = schedule(() => poll(mine), Math.min(SLOWEST_MS, POLL_MS * 2 ** failures));
       }
       active = cancelTimer !== null;
@@ -373,7 +373,7 @@ const ArenaReader = (() => {
   const refused = (cause) => ArenaReader.REFUSED.includes(cause?.status);
   function refuseBattle(cause) {
     const inside = $("battle").contains(document.activeElement) || $("picker").contains(document.activeElement) ||
-      document.activeElement === $("list-battles");
+      [$("list-battles"), $("notice")].includes(document.activeElement);
     $("battle").hidden = true;
     $("picker").hidden = true;
     $("again").hidden = true;
@@ -425,7 +425,7 @@ const ArenaReader = (() => {
       say({ loading: "Reading the battle…", checking: "Checking…", watching: "Watching", ended: "This battle is over.",
         quiet: "Nothing new for 10 minutes, so this window stopped checking." }[phase]);
     }
-    if (!battle) return;
+    if (!battle) { write("heard", ""); return; }
     $("title").textContent = battle.title + (battle.rematch ? " (rematch)" : "");
     $("scene").dataset.scene = stale ? "stopped" : ArenaReader.scene(battle);
     drawHeadline();

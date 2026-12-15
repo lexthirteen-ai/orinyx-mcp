@@ -300,6 +300,17 @@ test("the status is read again before the window pauses", async () => {
   assert.ok(source.names().includes("get_arena_battle"));
 });
 
+test("something new at the ten-minute read keeps the window watching", async () => {
+  const source = engine();
+  const host = await start(source);
+  while (host.now + host.timers.at(-1).delay < 10 * MINUTE) await host.next();
+  source.record("tool_called");
+  await host.next();
+  assert.ok(host.now >= 10 * MINUTE);
+  assert.equal(host.watcher.view().phase, "watching");
+  assert.ok(!host.idle());
+});
+
 test("checking again keeps the old-state warning until a read works", async () => {
   const source = engine();
   const host = await start(source);
