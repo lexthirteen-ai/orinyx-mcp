@@ -7,6 +7,7 @@ own, admits only what the API vouches for, and forwards the caller, not itself."
 
 import contextlib
 import datetime as dt
+import json
 import logging
 
 import httpx
@@ -15,7 +16,7 @@ import pytest
 pytest.importorskip("mcp")
 
 from orinyx_mcp import http as mcp_http  # noqa: E402
-from orinyx_mcp.client import OrinyxApiError, VerificationResult  # noqa: E402
+from orinyx_mcp.client import OrinyxApiError, OrinyxClient, VerificationResult  # noqa: E402
 from orinyx_mcp.config import Config  # noqa: E402
 
 from tests.test_text import RUN  # noqa: E402
@@ -280,6 +281,85 @@ async def test_a_tool_call_reaches_the_api_with_the_callers_own_credential_and_a
         assert sent[mcp_http.CLIENT_IP_HEADER] == "198.51.100.7"  # rightmost: the proxy's peer
         assert sent[mcp_http.REQUEST_ID_HEADER] == "req-123"
         assert RecordingClient.closed == 1  # one client per call, closed after it
+
+
+async def test_arena_reads_carry_only_the_callers_credential_and_another_account_gets_nothing(
+    monkeypatch,
+):
+    """The engine decides who may read a battle, so the boundary here is the credential: each
+    call carries its own caller's and no other, and the engine's refusal reaches a second
+    account with none of the owner's data, even straight after the owner's own read."""
+    monkeypatch.setenv("ORINYX_ARENA_ENABLED", "true")
+    owner, other = f"Bearer {SIGNED_IN}", f"Bearer {GOOD}"
+    calls = []
+    event = {"battleId": SUBJECT, "sequence": 4, "type": "attempt_resolved"}
+    owned = {"data": [{"battleId": SUBJECT}], "pagination": {"limit": 2, "offset": 1, "total": 2}}
+    empty = {"data": [], "pagination": {"limit": 2, "offset": 1, "total": 0}}
+
+    def handler(request):
+        credential = request.headers["Authorization"]
+        calls.append((request.method, request.url.path, dict(request.url.params), credential))
+        if not request.url.path.endswith("/events"):
+            return httpx.Response(200, json=owned if credential == owner else empty)
+        if credential == owner:
+            return httpx.Response(200, json={"events": [event]})
+        return httpx.Response(
+            404, json={"error": {"code": "not_found", "message": "Battle not found."}}
+        )
+
+    def client_for(credential, _headers):
+        return OrinyxClient(API, credential, transport=httpx.MockTransport(handler))
+
+    reads = {
+        "get_arena_battle_events": {"battle_id": SUBJECT, "after": 3},
+        "list_arena_battles": {"limit": 2, "offset": 1},
+    }
+    async with _remote(client_class=client_for) as remote:
+
+        async def call(name, token):
+            rpc = _rpc("tools/call", {"name": name, "arguments": reads[name]})
+            result = (await remote.post("/mcp", json=rpc, headers=_auth(token))).json()["result"]
+            return result.get("isError", False), result["content"][0]["text"]
+
+        failed, text = await call("get_arena_battle_events", SIGNED_IN)
+        assert not failed and json.loads(text) == {"events": [event]}
+        failed, text = await call("list_arena_battles", SIGNED_IN)
+        assert not failed and json.loads(text) == owned
+
+        failed, text = await call("get_arena_battle_events", GOOD)
+        assert failed and "Battle not found." in text and "attempt_resolved" not in text
+        failed, text = await call("list_arena_battles", GOOD)
+        assert not failed and json.loads(text) == empty
+
+    events = ("GET", f"/v1/arena/battles/{SUBJECT}/events", {"after": "3"})
+    battles = ("GET", "/v1/arena/battles", {"limit": "2", "offset": "1"})
+    assert calls == [
+        (*events, owner),
+        (*battles, owner),
+        (*events, other),
+        (*battles, other),
+    ]
+
+
+async def test_arena_reads_refuse_out_of_range_paging_before_calling_the_api(monkeypatch):
+    monkeypatch.setenv("ORINYX_ARENA_ENABLED", "true")
+
+    def client_for(credential, _headers):
+        refuse = httpx.MockTransport(lambda _: pytest.fail("invalid paging reached the API"))
+        return OrinyxClient(API, credential, transport=refuse)
+
+    async with _remote(client_class=client_for) as remote:
+        for name, arguments in (
+            ("get_arena_battle_events", {"battle_id": SUBJECT, "after": -1}),
+            ("get_arena_battle_events", {"battle_id": "not-a-uuid"}),
+            ("list_arena_battles", {"limit": 0}),
+            ("list_arena_battles", {"limit": 101}),
+            ("list_arena_battles", {"offset": -1}),
+            ("list_arena_battles", {"offset": 1_000_001}),
+        ):
+            rpc = _rpc("tools/call", {"name": name, "arguments": arguments})
+            response = await remote.post("/mcp", json=rpc, headers=_auth(SIGNED_IN))
+            assert response.json()["result"]["isError"], (name, arguments)
 
 
 async def test_the_hop_carries_its_peer_but_does_not_trust_forwarded_addresses_by_default():

@@ -62,5 +62,7 @@ TOOL_METADATA: dict[str, tuple[str, ToolAnnotations]] = {
     "submit_arena_answer": ("Submit an Arena answer", _ADD_ONCE),
     "start_arena_rematch": ("Start an Arena rematch", _ADD_ONCE),
     "get_arena_battle": ("Read an Arena battle", _READ),
+    "get_arena_battle_events": ("Read Arena battle events", _READ),
     "get_arena_report": ("Read an Arena report", _READ),
+    "list_arena_battles": ("List Arena battles", _READ),
 }
