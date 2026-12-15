@@ -120,7 +120,8 @@ been tested in a live chat app yet.
   reads while hidden, and stops when the battle ends or expires. After 10 minutes with nothing
   new it pauses until you press "Check again".
 - **A failed read is never shown as an empty battle.** The window keeps the last known state and
-  says it may be old. If access is refused, it clears the screen.
+  says it may be old until it has read the battle's status again. It does the same after a pause
+  or time in the background. If access is refused, it clears the screen.
 
 In a chat app without window support the tool answers in text: the battle's status, or your list
 of battles. Follow the battle with `get_arena_battle_events` instead.

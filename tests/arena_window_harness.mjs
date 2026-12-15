@@ -70,6 +70,7 @@ function watch(source) {
     timer.callback();
     await settle();
   };
+  host.visible = (value) => { host.hidden = !value; host.watcher.seen?.(); };
   host.idle = () => !host.timers.some((timer) => !timer.done && !timer.cancelled);
   return host;
 }
@@ -275,6 +276,111 @@ test("coming back after a long time hidden reads the status again before anythin
   await host.next();
   assert.equal(host.watcher.view().phase, "ended");
   assert.equal(reader.headline(host.watcher.view().battle), "Expired with no answer");
+});
+
+/** Past the early status read, so that the next reads are of events only. */
+const settled = async (source) => {
+  const host = await start(source);
+  for (let i = 0; i < 2; i++) await host.next();
+  return host;
+};
+const expireSilently = (source) => { source.status = "cancelled"; source.attempt.status = "expired"; };
+
+test("a failed events read is not forgiven until the status is read again", async () => {
+  const source = engine();
+  const host = await settled(source);
+  source.fail.get_arena_battle_events = refusal(503);
+  await host.next();
+  assert.equal(host.watcher.view().stale, true);
+  source.fail = {};
+  expireSilently(source);
+  await host.next();
+  assert.equal(host.watcher.view().phase, "ended");
+});
+
+test("a failed status read is tried again at the next read, and the warning stays until it works", async () => {
+  const source = engine();
+  const host = await settled(source);
+  source.fail.get_arena_battle = refusal(503);
+  for (let i = 0; i < 6 && !host.watcher.view().stale; i++) await host.next();
+  assert.equal(host.watcher.view().stale, true);
+  await host.next(); // events still work, and the status still does not
+  assert.equal(host.watcher.view().stale, true);
+  source.fail = {};
+  expireSilently(source);
+  await host.next();
+  assert.equal(host.watcher.view().phase, "ended");
+});
+
+test("a read that comes much later than planned reads the status again", async () => {
+  const source = engine();
+  const host = await settled(source);
+  host.now += 2 * MINUTE; // the browser suspended the page, and no read saw it hidden
+  expireSilently(source);
+  await host.next();
+  assert.equal(host.watcher.view().phase, "ended");
+});
+
+test("coming back marks the state as old at once, and reads without waiting", async () => {
+  const source = engine();
+  const host = await settled(source);
+  host.visible(false);
+  expireSilently(source);
+  const changes = host.changes;
+  host.visible(true);
+  assert.equal(host.watcher.view().stale, true);
+  assert.equal(host.watcher.view().phase, "checking");
+  assert.ok(host.changes > changes);
+  await settle();
+  assert.equal(host.watcher.view().phase, "ended");
+  assert.equal(host.watcher.view().stale, false);
+});
+
+test("a read already under way when the window comes back does not count as a fresh one", async () => {
+  const source = engine();
+  const host = await settled(source);
+  source.record("tool_called"); // so that the round reads the status too
+  let release;
+  host.watcher.useCall(async (...args) => {
+    const body = await source.call(...args);
+    if (args[0] === "get_arena_battle") await new Promise((go) => { release = go; });
+    return body;
+  });
+  await host.next();
+  host.visible(false);
+  expireSilently(source);
+  host.visible(true);
+  host.watcher.useCall(source.call);
+  release();
+  await settle();
+  assert.equal(host.watcher.view().battle.status, "open");
+  assert.equal(host.watcher.view().stale, true);
+  assert.equal(host.timers.at(-1).delay, 0);
+  await host.next();
+  assert.equal(host.watcher.view().phase, "ended");
+});
+
+test("a paused window says its state may be old", async () => {
+  const host = await start(engine());
+  while (!host.idle()) await host.next();
+  assert.equal(host.watcher.view().phase, "quiet");
+  assert.equal(host.watcher.view().stale, true);
+  assert.equal(host.watcher.view().error, null);
+});
+
+test("coming back to a battle that is over reads nothing more", async () => {
+  const source = engine();
+  const host = await settled(source);
+  source.record("attempt_expired");
+  expireSilently(source);
+  await host.next();
+  const reads = source.reads.length;
+  host.visible(false);
+  host.visible(true);
+  await settle();
+  assert.equal(host.watcher.view().phase, "ended");
+  assert.equal(host.watcher.view().stale, false);
+  assert.equal(source.reads.length, reads);
 });
 
 test("coming back to a live battle goes on watching, even if the first read fails", async () => {

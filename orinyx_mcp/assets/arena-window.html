@@ -204,7 +204,17 @@ const ArenaReader = (() => {
   /** Follow one battle: one read at a time, slower after errors, and never for ever. */
   function createWatcher({ battleId, call, changed, now, hidden, schedule }) {
     let phase = "loading", battle = null, events = [], last = 0, earlierMissing = false;
-    let error = null, failures = 0, polls = 0, movedAt = 0, run = 0, cancelTimer = null, active = false, refresh = false;
+    let error = null, failures = 0, polls = 0, movedAt = 0, run = 0, cancelTimer = null, active = false, dueAt = 0;
+    // The state counts as current only after a status read that began after the last doubt: a
+    // failed read, time in the background or a pause.
+    let doubts = 0, settledDoubts = 0;
+    const current = () => settledDoubts === doubts;
+    function wasAway() { doubts += 1; movedAt = null; } // time away is not quiet time
+    function wait(delay) {
+      const mine = run;
+      dueAt = now() + delay;
+      cancelTimer = schedule(() => poll(mine), delay);
+    }
 
     const snapshot = async (get) =>
       battleFrom(await get("get_arena_battle", { battle_id: battleId }), battleId);
@@ -218,7 +228,7 @@ const ArenaReader = (() => {
       return page.events.map(({ sequence, type, timestamp }) => ({ sequence, type, timestamp }));
     }
 
-    async function read(mine) {
+    async function read(mine, refresh) {
       const get = async (name, args) => {
         if (mine !== run) throw new Error("Stopped");
         return call(name, args);
@@ -254,32 +264,33 @@ const ArenaReader = (() => {
 
     async function poll(mine) {
       cancelTimer = null;
-      if (hidden()) {
-        // Time spent hidden is not quiet time, and the battle may have expired meanwhile.
-        movedAt = null;
-        cancelTimer = schedule(() => poll(mine), POLL_MS);
-        return;
-      }
-      if (movedAt === null) { movedAt = now(); refresh = true; }
+      // A read that comes much later than planned means the browser suspended the page.
+      const suspended = now() - dueAt > POLL_MS;
+      if (hidden() || suspended) { wasAway(); changed(); }
+      if (hidden()) { wait(POLL_MS); return; }
+      if (movedAt === null) movedAt = now();
       const lastRead = now() - movedAt >= QUIET_MS;
-      if (lastRead) refresh = true;
+      const began = now(), doubtsThen = doubts;
       try {
-        const next = await read(mine);
+        const next = await read(mine, lastRead || !current());
         if (mine !== run) return;
         const moved = !battle || next.last !== last || next.battle.cursor !== battle.cursor ||
           next.battle.status !== battle.status || next.battle.attempt?.status !== battle.attempt?.status;
         ({ battle, events, last, earlierMissing } = next);
         if (moved) movedAt = now();
-        failures = 0; error = null; refresh = false; phase = "watching";
+        failures = 0; error = null; phase = "watching";
+        settledDoubts = doubtsThen;
+        if (now() - began > SLOWEST_MS) wasAway(); // suspended in the middle of the read
       } catch (cause) {
         if (mine !== run) return;
-        failures += 1; error = cause;
+        failures += 1; error = cause; doubts += 1;
         if (REFUSED.includes(cause?.status)) clear();
       }
       if (phase !== "refused") {
-        if (battle && over(battle) && !error) phase = "ended";
-        else if (lastRead && now() - movedAt >= QUIET_MS) phase = "quiet";
-        else cancelTimer = schedule(() => poll(mine), Math.min(SLOWEST_MS, POLL_MS * 2 ** failures));
+        if (battle && over(battle) && !error) { phase = "ended"; settledDoubts = doubts; }
+        else if (lastRead && movedAt !== null && now() - movedAt >= QUIET_MS) { phase = "quiet"; doubts += 1; }
+        else if (!error && !current()) wait(0);
+        else wait(Math.min(SLOWEST_MS, POLL_MS * 2 ** failures));
       }
       active = cancelTimer !== null;
       changed();
@@ -296,13 +307,27 @@ const ArenaReader = (() => {
         stop();
         active = true;
         // An old state stays marked as old until a read works.
-        movedAt = now(); failures = 0; refresh = true; phase = battle ? "checking" : "loading";
+        movedAt = dueAt = now(); failures = 0; doubts += 1; phase = battle ? "checking" : "loading";
+        void poll(run);
+      },
+      /** The window was hidden or came back. What it shows is old until the status is read again. */
+      seen() {
+        if (!active) return;
+        wasAway();
+        changed();
+        if (hidden() || !cancelTimer) return; // a read under way is followed by a fresh one
+        cancelTimer();
+        dueAt = now();
         void poll(run);
       },
       /** Another read of this window was refused: nothing of the battle stays on screen. */
       refuse(cause) { stop(); error = cause; clear(); changed(); },
       useCall(other) { call = other; },
-      view: () => ({ phase, battle, events, earlierMissing, error, stale: Boolean(error && battle) }),
+      view() {
+        const stale = Boolean(battle) && !current();
+        return { phase: phase === "watching" && stale && !error ? "checking" : phase,
+          battle, events, earlierMissing, error, stale };
+      },
     };
   }
 
@@ -422,8 +447,9 @@ const ArenaReader = (() => {
         ? "Orinyx could not be reached. This is the last known state, and it may be old."
         : "The battle could not be read. Nothing is shown, because nothing is known yet.");
     } else {
-      say({ loading: "Reading the battle…", checking: "Checking…", watching: "Watching", ended: "This battle is over.",
-        quiet: "Nothing new for 10 minutes, so this window stopped checking." }[phase]);
+      const old = " This is the last known state, and it may be old.";
+      say({ loading: "Reading the battle…", checking: "Checking…" + old, watching: "Watching", ended: "This battle is over.",
+        quiet: "Nothing new for 10 minutes, so this window stopped checking." + old }[phase]);
     }
     if (!battle) { write("heard", ""); return; }
     $("title").textContent = battle.title + (battle.rematch ? " (rematch)" : "");
@@ -456,7 +482,7 @@ const ArenaReader = (() => {
     const chosen = $("picker").contains(document.activeElement);
     $("picker").hidden = true;
     watcher = ArenaReader.createWatcher({
-      battleId, call, changed: draw, now: () => performance.now(), hidden: () => document.hidden,
+      battleId, call, changed: draw, now: () => Date.now(), hidden: () => document.hidden,
       schedule(callback, delay) {
         const timer = setTimeout(callback, delay);
         return () => clearTimeout(timer);
@@ -550,6 +576,7 @@ const ArenaReader = (() => {
     $("timeline").hidden = !$("timeline").hidden;
     $("timeline-toggle").setAttribute("aria-expanded", String(!$("timeline").hidden));
   });
+  document.addEventListener("visibilitychange", () => watcher?.seen());
   const ticking = setInterval(drawHeadline, 1000);
 
   // --- messages from the chat app -------------------------------------------------------------
