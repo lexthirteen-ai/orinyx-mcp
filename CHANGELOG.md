@@ -5,6 +5,13 @@ All notable changes to this project are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Two read-only Arena tools: `list_arena_battles` lists the battles your account can access, and
+  `get_arena_battle_events` reads one battle's events in order. Like the other Arena tools, they
+  are off unless `ORINYX_ARENA_ENABLED=true`. See
+  [Arena tools](docs/arena-integration.md#follow-a-battle).
+
 ### Changed
 
 - The package author and the LICENSE copyright line now name Orinyx Inc.
