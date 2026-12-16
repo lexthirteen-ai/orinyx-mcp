@@ -3,6 +3,17 @@
 All notable changes to this project are recorded here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.10] - 2026-12-18
+
+### Added
+
+- An Arena tool, `watch_arena_battle`, opens a watch-only window on one of your battles, or on
+  your list of battles, in a chat app that supports MCP Apps. The window only reads, never starts,
+  answers or changes a battle, and keeps challenge text hidden until you press "Show challenge".
+  Where no window opens, the tool answers in text. Like the other Arena tools, it is off unless
+  `ORINYX_ARENA_ENABLED=true`. See
+  [Watch a battle in the chat](docs/arena-integration.md#watch-a-battle-in-the-chat).
+
 ## [0.1.9] - 2026-12-18
 
 ### Added
@@ -281,7 +292,8 @@ drug, and combination products. Most show up as a NOT VERIFIED row, a refused or
 total that was not checked, so a missing flag is never evidence that an order is safe. See
 [Known limits](docs/RELEASE_NOTES_2026-11-02.md#known-limits).
 
-[Unreleased]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.9...HEAD
+[Unreleased]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.10...HEAD
+[0.1.10]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.9...v0.1.10
 [0.1.9]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.6...v0.1.7
