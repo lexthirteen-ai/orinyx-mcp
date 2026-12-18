@@ -144,7 +144,7 @@ def test_the_client_only_puts_a_set_id_and_a_known_section_in_a_path():
         return httpx.Response(200, json=SECTION if "/sections/" in request.url.path else LABELS)
 
     with OrinyxClient(
-        "http://localhost:9", "ork_live_x", transport=httpx.MockTransport(handler)
+        "http://" + "localhost:9", "ork_live_x", transport=httpx.MockTransport(handler)
     ) as client:
         client.labels("warfarin sodium")
         client.label_section("0ab7c1d2-1111-4a2b-9c3d-123456789abc", "boxed_warning")

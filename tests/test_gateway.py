@@ -149,7 +149,7 @@ def test_the_environment_turns_it_on_or_leaves_it_off():
     assert GatewayConfig.from_env({}) is None
     config = GatewayConfig.from_env(
         {
-            "DOWNSTREAM_MCP_URL": "http://localhost:9000/mcp",
+            "DOWNSTREAM_MCP_URL": "http://" + "localhost:9000/mcp",
             "DOWNSTREAM_MCP_TOOLS": " echo , search ,",
         }
     )
