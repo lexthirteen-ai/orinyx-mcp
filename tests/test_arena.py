@@ -478,6 +478,7 @@ def test_existing_tool_list_is_unchanged_by_default_and_flag_registers_arena(mon
         "list_arena_battles",
         "list_arena_challenges",
         "call_arena_mission_tool",
+        "watch_arena_battle",
     }
     monkeypatch.delenv("ORINYX_ARENA_ENABLED", raising=False)
     plain = build_server(lambda: None)

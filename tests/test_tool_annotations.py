@@ -38,6 +38,7 @@ ARENA_TOOLS = {
     "list_arena_battles": ("List Arena battles", True, False, True),
     "list_arena_challenges": ("List Arena challenges", True, False, True),
     "call_arena_mission_tool": ("Call an Arena mission tool", False, False, True),
+    "watch_arena_battle": ("Watch an Arena battle", True, False, True),
 }
 
 
