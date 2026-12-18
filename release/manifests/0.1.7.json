@@ -38,6 +38,7 @@
     "pyproject.toml",
     "tests/__init__.py",
     "tests/conftest.py",
+    "tests/contract/orinyx_mcp_contract.json",
     "tests/fixtures/check_lines_before_v0_1_1.json",
     "tests/fixtures/check_lines_g1_input.json",
     "tests/fixtures/check_lines_goldens.json",
