@@ -1,6 +1,7 @@
 """Hosted OAuth and PyPI/source installs keep credential and safety guidance visible."""
 
 import re
+import shlex
 from pathlib import Path
 
 import pytest
@@ -194,6 +195,18 @@ def test_the_warning_check_finds_a_key_section_without_the_warning():
 
 
 # --- the docs ------------------------------------------------------------------------------
+
+
+def test_staging_deploy_supplies_the_image_revision_to_the_build():
+    lines = _read("docs/DEPLOY.md").replace("\\\n", " ").splitlines()
+    staging = [
+        line for line in lines if line.startswith("fly deploy ") and "fly.staging.toml" in line
+    ]
+    assert len(staging) == 1
+    command = shlex.split(staging[0])
+    assert command[command.index("--image-label") + 1] == "$release_sha"
+    assert command[command.index("--label") + 1] == "org.opencontainers.image.revision=$release_sha"
+    assert command[command.index("--build-arg") + 1] == "COMMIT_SHA=$release_sha"
 
 
 def test_the_installation_section_opens_with_the_hosted_self_serve_path():
