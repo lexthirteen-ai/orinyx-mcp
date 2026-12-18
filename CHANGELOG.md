@@ -3,6 +3,18 @@
 All notable changes to this project are recorded here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.9] - 2026-12-18
+
+### Added
+
+- The Arena tools can start every Season Zero challenge: the case files EGH-001 to EGH-005 with
+  context `source`, and the missions EGM-001 to EGM-003 with context `mission`. A rematch works for
+  any of them.
+- Two Arena tools: `list_arena_challenges` lists the Season Zero challenges and whether your
+  account has played each one, and `call_arena_mission_tool` lists, searches and opens a mission's
+  synthetic documents before you answer it. Like the other Arena tools, they are off unless
+  `ORINYX_ARENA_ENABLED=true`.
+
 ## [0.1.8] - 2026-12-15
 
 ### Added
@@ -269,7 +281,8 @@ drug, and combination products. Most show up as a NOT VERIFIED row, a refused or
 total that was not checked, so a missing flag is never evidence that an order is safe. See
 [Known limits](docs/RELEASE_NOTES_2026-11-02.md#known-limits).
 
-[Unreleased]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.8...HEAD
+[Unreleased]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.9...HEAD
+[0.1.9]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.5...v0.1.6

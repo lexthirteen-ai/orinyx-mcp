@@ -36,6 +36,8 @@ ARENA_TOOLS = {
     "get_arena_battle_events": ("Read Arena battle events", True, False, True),
     "get_arena_report": ("Read an Arena report", True, False, True),
     "list_arena_battles": ("List Arena battles", True, False, True),
+    "list_arena_challenges": ("List Arena challenges", True, False, True),
+    "call_arena_mission_tool": ("Call an Arena mission tool", False, False, True),
 }
 
 
