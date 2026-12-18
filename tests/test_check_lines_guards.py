@@ -61,6 +61,52 @@ ARENA_READS_ADDED = {
 }
 
 
+# The two Season Zero Arena tools added in 0.1.9, with their exact input schemas.
+ARENA_SEASON_ZERO_ADDED = {
+    "list_arena_challenges": {
+        "title": "list_arena_challengesArguments",
+        "type": "object",
+        "properties": {
+            "limit": {
+                "default": 20,
+                "maximum": 100,
+                "minimum": 1,
+                "title": "Limit",
+                "type": "integer",
+            },
+            "offset": {
+                "default": 0,
+                "maximum": 1_000_000,
+                "minimum": 0,
+                "title": "Offset",
+                "type": "integer",
+            },
+        },
+    },
+    "call_arena_mission_tool": {
+        "title": "call_arena_mission_toolArguments",
+        "type": "object",
+        "properties": {
+            "battle_id": {"title": "Battle Id", "type": "string"},
+            "attempt_id": {"title": "Attempt Id", "type": "string"},
+            "tool": {"title": "Tool", "type": "string"},
+            "request_id": {"title": "Request Id", "type": "string"},
+            "query": {
+                "anyOf": [{"type": "string"}, {"type": "null"}],
+                "default": None,
+                "title": "Query",
+            },
+            "document_id": {
+                "anyOf": [{"type": "string"}, {"type": "null"}],
+                "default": None,
+                "title": "Document Id",
+            },
+        },
+        "required": ["battle_id", "attempt_id", "tool", "request_id"],
+    },
+}
+
+
 # --- surfaces unchanged: tool names and input schemas --------------------------------------------
 
 
@@ -81,8 +127,10 @@ def test_tool_names_and_input_schemas_are_as_in_v0_1_1(monkeypatch):
     monkeypatch.setenv("ORINYX_ARENA_URL", "https://arena.orinyx.example")
     arena = _surface()
     added = {name: arena.pop(name) for name in ARENA_READS_ADDED}
+    season_zero = {name: arena.pop(name) for name in ARENA_SEASON_ZERO_ADDED}
     assert arena == SURFACE["arena"]
     assert added == ARENA_READS_ADDED
+    assert season_zero == ARENA_SEASON_ZERO_ADDED
     run_tools = ("verify_medications", "verify_order_text", "get_verification")
     assert all(name in SURFACE["default"] for name in run_tools)
 
