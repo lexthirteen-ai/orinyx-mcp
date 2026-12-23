@@ -1,4 +1,5 @@
-"""The identifiable-patient screen, run by `orinyx observe` before anything is sent.
+"""The identifiable-patient screen, run by `orinyx observe` and `orinyx verify` before anything
+is sent.
 
 A copy of the Orinyx API's list (the API's identifier screen is the source of truth; its
 version is SCREEN_PATTERNS_SHA256, and `patterns_for` checks it against the API's):
@@ -8,8 +9,10 @@ a pre-flight refusal, not verdict logic: nothing here decides a result.
 """
 
 import logging
+import math
 import re
-from collections.abc import Iterable
+import unicodedata
+from collections.abc import Iterable, Iterator, Mapping
 
 logger = logging.getLogger("orinyx_mcp.contract")
 
@@ -87,6 +90,136 @@ def screen_orders(orders: Iterable[str | None], patterns: Patterns = SCREEN_PATT
     return None
 
 
+# --- structured claims ---------------------------------------------------------------------
+#
+# The API screens a claims request field by field, with exemptions for text that is not an
+# identifier there. The same rules are kept here, so a claims file the API accepts is not refused
+# before it is sent. Like the dose exemption above, they are not part of the pinned contract.
+
+_RAW_TEXT, _DRUG, _STRUCTURED, _OTHER = "rawText", "drug", "structuredValue", "another field"
+_CLAIM_FIELDS = {
+    "rawText": _RAW_TEXT,
+    "raw_text": _RAW_TEXT,
+    "drug": _DRUG,
+    "structuredValue": _STRUCTURED,
+    "structured_value": _STRUCTURED,
+}
+# A claim's `drug` is a name, or an RxCUI: a bare number of up to seven digits.
+_RXCUI = re.compile(r"\s*\d{1,7}\s*")
+# The numbers a dose claim states. Every other number is read as text.
+_DOSE_NUMBERS = frozenset({"dose", "amount"})
+# A tool name may carry its release date; a version may be a date or a build number.
+_TOOL_NAME_EXEMPT = frozenset({"date"})
+_TOOL_VERSION_EXEMPT = frozenset({"date", "long_number"})
+
+
+# What the API deletes from every text it takes: the ASCII control characters except tab, line
+# feed and carriage return. Python counts some of them (a form feed) as white space.
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _without_control(text: str) -> str:
+    return _CONTROL.sub("", unicodedata.normalize("NFC", text))
+
+
+def as_stored(text: str) -> str:
+    """The text as the API would keep it: control and format characters dropped, white space
+    collapsed. Dropping them can join digits that looked apart."""
+    kept = (ch for ch in _without_control(text) if unicodedata.category(ch) != "Cf")
+    return " ".join("".join(kept).split())
+
+
+def _hit(
+    text: str, patterns: Patterns, exempt: frozenset[str] = frozenset(), *, order: bool = False
+) -> str | None:
+    """The first pattern that hits `text` as written, without control characters, or as stored.
+    `order` text gets the long-number dose exemption."""
+    rules = tuple(rule for rule in patterns if rule[0] not in exempt)
+    return (screen_orders if order else screen_strings)(
+        [text, _without_control(text), as_stored(text)], rules
+    )
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _number_text(value: int | float) -> str:
+    """The digits a person would read: a whole float without its `.0`."""
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def _texts(value: object) -> Iterator[str]:
+    """Every key, string and number inside a JSON value, at any depth. A key is read as written
+    and with its letters spaced out, so digits inside `patient19620304` stand on their own."""
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, Mapping):
+            for key, child in item.items():
+                for name in (str(key), _without_control(str(key))):
+                    yield name
+                    yield re.sub(r"[A-Za-z_]+", " ", name)
+                pending.append(child)
+        elif isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, str):
+            yield item
+        elif _is_number(item):
+            yield _number_text(item)
+
+
+def _without_dose_numbers(value: object, claim_type: object) -> object:
+    """A dose claim's structured value without the amounts it states at its top level."""
+    if claim_type != "dose_range" or not isinstance(value, Mapping):
+        return value
+    return {
+        key: item
+        for key, item in value.items()
+        if not (_without_control(str(key)).strip() in _DOSE_NUMBERS and _is_number(item))
+    }
+
+
+def screen_claim(claim: object, patterns: Patterns = SCREEN_PATTERNS) -> tuple[str, str] | None:
+    """None when a claim passes; otherwise the field that holds an identifier-shaped token and
+    the name of the pattern that hit. A field with no name of its own here is "another field":
+    the name a file gives it could be the identifier."""
+    if not isinstance(claim, Mapping):
+        claim = {_OTHER: claim}
+    claim_type = claim.get("claimType", claim.get("claim_type"))
+    for key, value in claim.items():
+        field = _CLAIM_FIELDS.get(key, _OTHER)
+        exempt: frozenset[str] = frozenset()
+        if field == _STRUCTURED:
+            value = _without_dose_numbers(value, claim_type)
+        elif field == _DRUG and isinstance(value, str) and _RXCUI.fullmatch(value):
+            exempt = frozenset({"long_number"})
+        elif field == _OTHER:
+            value = {key: value}
+        for text in _texts(value):
+            hit = _hit(text, patterns, exempt, order=field == _RAW_TEXT)
+            if hit:
+                return field, hit
+    return None
+
+
+def screen_tool(
+    name: object, version: object, patterns: Patterns = SCREEN_PATTERNS
+) -> tuple[str, str] | None:
+    """`screen_claim` for the name and version of the tool under test."""
+    for field, value, exempt in (
+        ("tool name", name, _TOOL_NAME_EXEMPT),
+        ("tool version", version, _TOOL_VERSION_EXEMPT),
+    ):
+        for text in _texts(value):
+            hit = _hit(text, patterns, exempt)
+            if hit:
+                return field, hit
+    return None
+
+
 class StaleScreenError(ValueError):
     """The API's screen is not this copy, and the API did not say what it is instead."""
 
@@ -116,7 +249,7 @@ def _served(document: dict) -> Patterns | None:
             ):
                 return None
             patterns.append((name, re.compile(source, flags)))
-    except (KeyError, TypeError, re.error):
+    except (KeyError, TypeError, OverflowError, RecursionError, re.error):
         return None
     return tuple(patterns)
 
