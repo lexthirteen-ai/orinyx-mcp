@@ -21,8 +21,8 @@ no LLM in the verdict.
 Apache-2.0. This repository is a **client** of the [Orinyx](https://orinyx.io) API: it holds no
 rules, no reference data and no verdict logic, and every tool call is an ordinary REST request
 carrying your own credential. The one check it runs itself is a pre-flight refusal: `orinyx
-observe` screens what it reads for identifier-shaped text (the engine's own pattern list)
-before sending anything. Without an account you can [check the CLI installation](#install-from-pypi)
+observe` and `orinyx verify` screen what they read for identifier-shaped text (the engine's own
+pattern list) before sending anything. Without an account you can [check the CLI installation](#install-from-pypi)
 and read a [captured synthetic result](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/examples/first-run/expected/clean.txt).
 For a live check, sign in to the hosted connector or use [CLI login](#cli-login) on your computer.
 Self-serve API keys and the CLI or CI workflows that need a new key are **not available yet**.
@@ -1019,7 +1019,8 @@ key wins. Headless CI verification requires an existing `ork_live_` key issued b
 Self-serve keys and CI verification for developers who need a key are **not available yet**.
 Signing in to the hosted connector from your agent does not sign in the CLI.
 
-`verify` takes structured claims. For orders as written, use `orinyx observe` or the
+`verify` takes structured claims. Before anything is sent, a claim that looks like it holds a
+patient identifier refuses the whole file. For orders as written, use `orinyx observe` or the
 `verify_order_text` tool. `observe` checks every order in an agent's saved output, one run per
 record: a `.txt` file is one record with one order per line; in `.jsonl` or `.json`, `--field`
 (default `orders`) is the dotted path to each record's orders; a directory reads its `.txt`,

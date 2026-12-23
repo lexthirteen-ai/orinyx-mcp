@@ -3,6 +3,18 @@
 All notable changes to this project are recorded here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- `orinyx verify` now runs the identifier screen that `orinyx observe` already ran: a claim that
+  looks like it holds a patient identifier refuses the whole file before anything is sent, and
+  exits 1. Until now the claims were sent and the API refused them. The message names the claim
+  number and the pattern, never the text. Every field of a claim is read, also one the API would
+  ignore, because it is sent too.
+- Both commands also screen the tool name and version, and `orinyx observe` reads each order with
+  its control characters dropped and its white space collapsed, as well as written.
+
 ## [0.1.10] - 2026-12-18
 
 ### Added

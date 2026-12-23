@@ -275,7 +275,9 @@ This recipe requires an existing verification key issued by Orinyx. Store it in 
 `ORINYX_API_KEY` repository secret and set `ORINYX_API_URL` to its API origin.
 
 `orinyx verify` exits 0 clean, 2 flagged (a `contradicted` claim or an `unreadable` order),
-3 not verified (no flag, but an abstain), 1 error. Usage errors exit 1, never 2.
+3 not verified (no flag, but an abstain), 1 error. Usage errors exit 1, never 2. Before
+anything is sent, every claim goes through the identifier screen described under
+[Observe a test run](#observe-a-test-run): one hit refuses the whole file and exits 1.
 
 Have your test job write the agent's claims for a fixed set of synthetic inputs to a JSON file:
 
