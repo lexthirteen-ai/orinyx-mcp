@@ -271,8 +271,99 @@ orinyx export <run id> --format report --out report.pdf   # csv | pdf | report; 
 ## CI recipe
 
 **Not available yet for beta users who need a key.** CI has no browser or keychain for `orinyx login`.
-This recipe requires an existing verification key issued by Orinyx. Store it in the
-`ORINYX_API_KEY` repository secret and set `ORINYX_API_URL` to its API origin.
+Both recipes below require an existing verification key issued by Orinyx. Store it in the
+`ORINYX_API_KEY` repository secret.
+
+**On GitHub, use the Action.** Have your test job write the agent's output for a fixed set of
+synthetic inputs to a folder, then check it:
+
+```yaml
+name: orinyx
+on: [pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false   # keeps the job's GitHub token away from the agent
+      - name: Produce the agent's output (your own step)
+        run: python scripts/run_agent_on_fixtures.py --out out/
+      - name: Check it with Orinyx
+        uses: lexthirteen-ai/orinyx-mcp@v0.1.11
+        with:
+          path: out/
+          api-key: ${{ secrets.ORINYX_API_KEY }}
+          tool: my-agent
+          tool-version: ${{ github.sha }}
+```
+
+| Input | Default | What it is |
+|---|---|---|
+| `command` | `observe` | `observe` checks every order in saved output ([formats](#observe-a-test-run)); `verify` checks a JSON file of claims |
+| `path` | required | `observe`: files or folders, one per line. `verify`: one claims file |
+| `api-key` | required | your verification key, from a repository secret |
+| `api-url` | the Orinyx API | the API origin your key was issued for |
+| `field` | `orders` | `observe` only: the dotted path to the orders in each JSON record |
+| `tool`, `tool-version` | none | the name and version of the tool under test, kept with each run |
+| `check-interactions` | `false` | `true` also checks the orders of one record together; `false` does not turn off a `verify` file's own `checkInteractions` |
+| `artifact-name` | `orinyx-report` | give each use its own name when one workflow run has several |
+
+- **Result.** The step exits with the command's own code: 0 clean, 1 error, 2 flagged or
+  unreadable, 3 not verified (an abstain). It also exits 1 when it refuses an input, reaches its
+  time limit, or a record comes back with no claim checked. Every code but 0 fails the job. The
+  `exit-code`, `report` and `summary` outputs are there for later steps.
+- **Summary.** The run's summary page shows the claims checked, the count of each verdict, the run
+  ids, any skipped records, and each flagged row with its citation.
+- **What a green check means.** Every claim that was submitted agreed with the label text it cites.
+  It does not mean that the agent is safe or compliant. A skipped record was not checked and does
+  not fail the job; the summary lists it.
+- **Synthetic data only.** The report is uploaded as a workflow artifact and holds the order text.
+  Anyone who can read the repository can download it; on a public repository, that is any
+  signed-in GitHub user.
+- **Your key.** Pass the key only from a repository secret: GitHub hides secrets in the log, but not
+  a key typed into the workflow.
+- **Identifier screen.** It runs on the runner [before anything is sent](#observe-a-test-run). One
+  hit fails the step and sends nothing.
+- **Files.** A folder is read one level deep, and the summary names what in it was not read. Give
+  each file its own name: the report names a record by its file name, without the folder. Every
+  path must be inside the workspace or the runner's temporary folder (`RUNNER_TEMP`), so `/tmp/out`
+  is refused. So is a symbolic link.
+- **Version.** Pin a release tag, as above, or a commit SHA. That is the code that runs, and it
+  installs its dependencies by hash. There is no moving `v0` tag.
+- **Pull requests from forks** do not receive your secrets, so the step fails and says why. Do not
+  switch the workflow to `pull_request_target` to get around this: that gives a stranger's code
+  access to your key.
+- **Quota.** Each record that `observe` checks, and each `verify` file, counts as one check toward
+  your plan's monthly quota. Once it is used up, the step exits 1 and its log says so.
+- **Runner.** Use a GitHub-hosted runner, Linux or macOS on Apple silicon, and not a `container:`
+  job. The step needs no permission beyond `contents: read`, stops after 30 minutes, and never
+  comments on a pull request.
+
+If your team decides that an abstain should not block a merge, let that one code through and
+nothing else. The claim was still not checked. An empty code means the check never started:
+
+```yaml
+      - name: Check it with Orinyx
+        id: orinyx
+        continue-on-error: true
+        uses: lexthirteen-ai/orinyx-mcp@v0.1.11
+        with:
+          path: out/
+          api-key: ${{ secrets.ORINYX_API_KEY }}
+      - name: Pass on clean or abstained, fail on anything else
+        env:
+          CODE: ${{ steps.orinyx.outputs.exit-code }}
+        run: test "$CODE" = 0 || test "$CODE" = 3
+```
+
+**On any other CI system,** set `ORINYX_API_KEY`, and `ORINYX_API_URL` to its API origin, then run
+the command yourself. The steps are the same as in this GitHub workflow.
 
 `orinyx verify` exits 0 clean, 2 flagged (a `contradicted` claim or an `unreadable` order),
 3 not verified (no flag, but an abstain), 1 error. Usage errors exit 1, never 2. Before
@@ -318,12 +409,12 @@ jobs:
           path: out/orinyx.json
 ```
 
-Pin a commit in the install line. Use a separate key for CI, issued by Orinyx, so its
+Pin a commit in the install line. With either recipe, use a separate key for CI, issued by Orinyx, so its
 rate-limit bucket and access-log identity are its own. Keep the key in a repository secret,
 as above. **Never commit a client config file that holds a key**, such as
 `claude_desktop_config.json`, `.cursor/mcp.json` or a project `.mcp.json`. If your team
-decides an abstain should not block a merge, change the `3)` branch to a warning; it still
-means the claim was not checked.
+decides an abstain should not block a merge, change the `3)` branch to a warning; it still means
+the claim was not checked.
 
 What the CLI does not cover yet: exams and monograph lookups. Free-text orders are covered
 by `orinyx observe`, below.
@@ -354,7 +445,7 @@ orinyx observe out/trace.jsonl --field output.orders --tool my-agent --tool-vers
 It prints one line per run and a total; `orinyx get <run id>` reads a run in full. `--json`
 prints `{"runs": [{"source", "runId", "raw"}], "skipped": [...]}`. The exit code is the worst
 run's, with the same codes as `verify`, and finding no orders at all exits 1, so an empty
-test run never passes. In the CI recipe above, swap the check step's command for:
+test run never passes. In the second CI recipe above, swap the check step's command for:
 
 ```bash
 orinyx observe out/ --tool my-agent --tool-version "${{ github.sha }}" --json > out/orinyx.json

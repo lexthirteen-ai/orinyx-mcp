@@ -3,7 +3,15 @@
 All notable changes to this project are recorded here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.1.11] - 2026-12-23
+
+### Added
+
+- A GitHub Action, `uses: lexthirteen-ai/orinyx-mcp@v0.1.11`, for existing key holders. It runs
+  `orinyx observe` or `orinyx verify` in a workflow, writes a summary with the count of each
+  verdict and every flagged row with its citation, uploads the JSON report, and exits with the
+  command's own code, or 1 when the check did not fully happen. See the
+  [CI recipe](docs/QUICKSTART.md#ci-recipe).
 
 ### Changed
 
@@ -304,7 +312,8 @@ drug, and combination products. Most show up as a NOT VERIFIED row, a refused or
 total that was not checked, so a missing flag is never evidence that an order is safe. See
 [Known limits](docs/RELEASE_NOTES_2026-11-02.md#known-limits).
 
-[Unreleased]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.10...HEAD
+[Unreleased]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.11...HEAD
+[0.1.11]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.10...v0.1.11
 [0.1.10]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.9...v0.1.10
 [0.1.9]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.7...v0.1.8
