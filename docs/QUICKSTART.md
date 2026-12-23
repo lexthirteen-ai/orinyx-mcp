@@ -326,6 +326,8 @@ jobs:
 - **Synthetic data only.** The report is uploaded as a workflow artifact and holds the order text.
   Anyone who can read the repository can download it; on a public repository, that is any
   signed-in GitHub user.
+- **Your key.** Pass the key only from a repository secret: GitHub hides secrets in the log, but not
+  a key typed into the workflow.
 - **Identifier screen.** It runs on the runner [before anything is sent](#observe-a-test-run). One
   hit fails the step and sends nothing.
 - **Files.** A folder is read one level deep, and the summary names what in it was not read. Every
