@@ -387,11 +387,14 @@ def test_a_workspace_that_is_itself_reached_through_a_link_works(tmp_path, monke
         assert run.not_read([path], env) == []
 
 
-def test_a_folder_that_cannot_be_read_is_an_error_with_a_reason(monkeypatch, tmp_path):
+@pytest.mark.parametrize("method", ["iterdir", "is_dir"])  # is_dir: listed, but not entered
+def test_a_folder_that_cannot_be_read_is_an_error_with_a_reason(monkeypatch, tmp_path, method):
+    (tmp_path / "a.txt").write_text(CLEAN)
+
     def refuse(self):
         raise PermissionError(13, "denied", str(self))
 
-    monkeypatch.setattr(run.Path, "iterdir", refuse)
+    monkeypatch.setattr(run.Path, method, refuse)
     with pytest.raises(run.ActionError, match="path 1: cannot be read. Nothing was sent."):
         run.not_read([str(tmp_path)], {"RUNNER_TEMP": str(tmp_path)})
 
@@ -569,6 +572,35 @@ def test_a_zero_exit_without_a_checked_claim_never_passes(
     assert KEY not in text + capsys.readouterr().out
     if KEY in out:
         assert not (tmp_path / "orinyx-report.json").exists()
+
+
+@pytest.mark.parametrize("cli_code", [2, 3])
+def test_an_unchecked_record_is_an_error_beside_a_flag_or_an_abstain(
+    monkeypatch, tmp_path, cli_code
+):
+    """The documented exception lets exit 3 through, so 3 must mean every record was checked."""
+    row = {2: "contradicted", 3: "abstain"}[cli_code]
+    runs = [
+        {"source": "a#0", "raw": {"verdicts": [{"rawText": "a 1 mg", "verdict": row}]}},
+        {"source": "b#0", "raw": {"verdicts": []}},
+    ]
+    code, text = _main(monkeypatch, tmp_path, cli_code, json.dumps({"runs": runs, "skipped": []}))
+    assert code == 1 and run.NOTHING_CHECKED in text
+    assert "b\\#0: no claim was checked." in text
+    assert ("| FLAGGED |" in text) == (cli_code == 2)  # what was found is still shown
+
+
+def test_files_that_share_a_name_are_named_in_the_summary(step):
+    for folder in ("case-a", "case-b"):
+        (step.checkout / folder).mkdir()
+        (step.checkout / folder / "trace.txt").write_text(CLEAN + "\n")
+    (step.checkout / "other.txt").write_text(CLEAN + "\n")
+    done = step("case-a\ncase-b\nother.txt")
+    assert done.code == 0
+    assert (
+        "2 files are named trace.txt, so a row does not say which one it is from." in done.summary
+    )
+    assert "named other.txt" not in done.summary
 
 
 # --- the stub ------------------------------------------------------------------------------

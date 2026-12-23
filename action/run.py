@@ -16,6 +16,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -129,19 +130,35 @@ def not_read(paths: list[str], env: Mapping[str, str]) -> list[str]:
             ) from None
         try:
             entries = [] if linked or not os.path.isdir(path) else sorted(Path(path).iterdir())
+            for entry in entries:
+                if entry.suffix not in _OBSERVED_SUFFIXES or entry.is_dir():
+                    names.append(entry.name)
+                elif entry.is_symlink():
+                    linked = True
         except OSError:
             raise ActionError(f"path {number}: cannot be read. Nothing was sent.") from None
-        for entry in entries:
-            if entry.suffix not in _OBSERVED_SUFFIXES or entry.is_dir():
-                names.append(entry.name)
-            elif entry.is_symlink():
-                linked = True
         if linked:
             raise ActionError(
                 f"path {number}: a symbolic link is not followed, because it can point at a file "
                 "that was not meant to be checked. Nothing was sent."
             )
     return names
+
+
+def shared_names(paths: list[str]) -> list[str]:
+    """A note for each file name that more than one file to be read has. The command names a record
+    by its file's name alone, so the rows of two such files look the same."""
+    files: set[Path] = set()
+    for path in map(Path, paths):
+        found = path.iterdir() if path.is_dir() else [path]
+        files |= {p.absolute() for p in found if p.suffix in _OBSERVED_SUFFIXES and p.is_file()}
+    counts = Counter(file.name for file in files)
+    return [
+        f"{count} files are named {plain(name)}, so a row does not say which one it is from. "
+        "Give each file its own name."
+        for name, count in sorted(counts.items())
+        if count > 1
+    ]
 
 
 def run_cli(args: list[str], env: Mapping[str, str], key: str) -> tuple[int, str, str]:
@@ -239,6 +256,7 @@ def summary(
     skipped: list[str],
     problem: str | None = None,
     unread: list[str] | None = None,
+    shared: list[str] | None = None,
     limit: int = ROW_LIMITS[0],
 ) -> str:
     """The step summary, with at most `limit` rows in each table."""
@@ -253,7 +271,7 @@ def summary(
 
     records: list[list[str]] = []
     flagged: list[tuple[bool, list[str]]] = []
-    notes: list[str] = []
+    notes: list[str] = list(shared or [])
     totals = [0] * 5
     for source, run in runs:
         rows = [row for row in run.get("verdicts") or [] if isinstance(row, Mapping)]
@@ -359,7 +377,7 @@ def _append(path: str | None, text: str) -> None:
 def main(env: Mapping[str, str]) -> int:
     work = Path(env["ORINYX_ACTION_WORK"])
     key = env.get("ORINYX_ACTION_API_KEY", "").strip()
-    code, runs, skipped, unread, problem = 1, [], [], [], None
+    code, runs, skipped, unread, shared, problem = 1, [], [], [], [], None
     report_path = ""
     try:
         args, paths = arguments(env)
@@ -369,6 +387,7 @@ def main(env: Mapping[str, str]) -> int:
         if any(key in v for k, v in others.items() if k.startswith("ORINYX_ACTION_")):
             raise ActionError(KEY_IN_INPUT)
         unread = not_read(paths, env)
+        shared = shared_names(paths)
         code, out, err = run_cli(args, env, key)
         print(*log_lines(err, key), sep="\n", flush=True)
         if key in out:
@@ -383,11 +402,11 @@ def main(env: Mapping[str, str]) -> int:
             report = work / "orinyx-report.json"
             report.write_text(out, encoding="utf-8")
             report_path = str(report)
-        if code == 0 and not (runs and all(run.get("verdicts") for _, run in runs)):
+        if code != 1 and not (runs and all(run.get("verdicts") for _, run in runs)):
             raise ActionError(NOTHING_CHECKED)
     except ActionError as exc:
         code, problem = 1, str(exc)
-    text = fitted_summary(code, runs, skipped, problem, unread)
+    text = fitted_summary(code, runs, skipped, problem, unread, shared)
     # Escaped for Markdown, a key would still show on the page, and GitHub masks only its exact
     # text.
     if key and key in text.replace("\\", ""):

@@ -32,7 +32,7 @@ inputs:
     description: "Its version, for example the commit SHA."
     default: ""
   check-interactions:
-    description: "true to also check the orders of one record together for interactions."
+    description: "true to also check the orders of one record together for interactions. false does not turn off checkInteractions in a verify file."
     default: "false"
   artifact-name:
     description: "The name of the uploaded report. Use a different one for each use in a workflow run."

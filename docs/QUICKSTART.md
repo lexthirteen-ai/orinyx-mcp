@@ -311,7 +311,7 @@ jobs:
 | `api-url` | the Orinyx API | the API origin your key was issued for |
 | `field` | `orders` | `observe` only: the dotted path to the orders in each JSON record |
 | `tool`, `tool-version` | none | the name and version of the tool under test, kept with each run |
-| `check-interactions` | `false` | `true` also checks the orders of one record together |
+| `check-interactions` | `false` | `true` also checks the orders of one record together; `false` does not turn off a `verify` file's own `checkInteractions` |
 | `artifact-name` | `orinyx-report` | give each use its own name when one workflow run has several |
 
 - **Result.** The step exits with the command's own code: 0 clean, 1 error, 2 flagged or
@@ -330,7 +330,8 @@ jobs:
   a key typed into the workflow.
 - **Identifier screen.** It runs on the runner [before anything is sent](#observe-a-test-run). One
   hit fails the step and sends nothing.
-- **Files.** A folder is read one level deep, and the summary names what in it was not read. Every
+- **Files.** A folder is read one level deep, and the summary names what in it was not read. Give
+  each file its own name: the report names a record by its file name, without the folder. Every
   path must be inside the workspace or the runner's temporary folder (`RUNNER_TEMP`), so `/tmp/out`
   is refused. So is a symbolic link.
 - **Version.** Pin a release tag, as above, or a commit SHA. That is the code that runs, and it
