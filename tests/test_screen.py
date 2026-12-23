@@ -174,3 +174,9 @@ def test_a_dose_key_with_a_hidden_character_is_not_a_dose_key():
 @pytest.mark.parametrize("source", ["a{99999999999999}", "(" * 900 + ")" * 900, "("])
 def test_a_served_pattern_that_cannot_be_compiled_is_refused_not_raised(source):
     assert screen._served({"patterns": [{"name": "long_number", "pattern": source}]}) is None
+
+
+def test_a_served_pattern_with_flags_that_exclude_each_other_is_refused_not_raised():
+    """Each flag is allowed alone; together they are a ValueError, not a re.error."""
+    both = int(re.ASCII | re.UNICODE)
+    assert screen._served({"patterns": [{"name": "x", "pattern": "a", "flags": both}]}) is None

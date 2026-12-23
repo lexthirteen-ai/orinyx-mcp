@@ -249,7 +249,7 @@ def _served(document: dict) -> Patterns | None:
             ):
                 return None
             patterns.append((name, re.compile(source, flags)))
-    except (KeyError, TypeError, OverflowError, RecursionError, re.error):
+    except (KeyError, TypeError, ValueError, OverflowError, RecursionError, re.error):
         return None
     return tuple(patterns)
 
