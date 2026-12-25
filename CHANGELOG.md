@@ -3,6 +3,22 @@
 All notable changes to this project are recorded here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.12] - 2026-12-25
+
+### Added
+
+- The GitHub Action takes a `policy` file, such as `.orinyx.yml`, with your team's own rules: how
+  many records may be skipped, how few claims may be checked, how many may abstain, and which
+  knowledge-base version is expected. A policy can only make the step stricter. A run with nothing
+  flagged that breaks a rule exits 4, and the summary shows each rule and the file's SHA-256. See
+  [Release policy file](docs/QUICKSTART.md#release-policy-file).
+- The GitHub Action takes a `baseline`, the JSON report of an earlier check, and its summary lists
+  the claims whose verdict changed since, after any change of the evaluator's own versions. It
+  never changes the exit code. See
+  [Compare with a baseline](docs/QUICKSTART.md#compare-with-a-baseline).
+
+The `orinyx` command, the MCP tools and their output are unchanged.
+
 ## [0.1.11] - 2026-12-23
 
 ### Added
@@ -312,7 +328,8 @@ drug, and combination products. Most show up as a NOT VERIFIED row, a refused or
 total that was not checked, so a missing flag is never evidence that an order is safe. See
 [Known limits](docs/RELEASE_NOTES_2026-11-02.md#known-limits).
 
-[Unreleased]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.11...HEAD
+[Unreleased]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.12...HEAD
+[0.1.12]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.11...v0.1.12
 [0.1.11]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.10...v0.1.11
 [0.1.10]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.9...v0.1.10
 [0.1.9]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.8...v0.1.9

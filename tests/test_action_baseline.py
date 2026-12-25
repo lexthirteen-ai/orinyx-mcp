@@ -1,0 +1,126 @@
+"""The Action's baseline comparison (`action/baseline.py`): two saved reports in, a deterministic
+list of what changed out. Synthetic data only."""
+
+import random
+
+import pytest
+from action import baseline
+
+
+def _row(text, verdict, claim_type="dose_range"):
+    return {"rawText": text, "claimType": claim_type, "verdict": verdict}
+
+
+def _run(*rows, **fields):
+    return {"runId": "r", "kgVersion": "kg-1", "checksVersion": 1, "verdicts": [*rows], **fields}
+
+
+def _changes(before, now):
+    return [(c.text, c.before, c.now) for c in baseline.compare([before], [now]).changes]
+
+
+def test_every_kind_of_change_worst_first():
+    words = ("supported", "contradicted", "unreadable", "abstain")
+    pairs = [(a, b) for a in words for b in words]
+    before = _run(*(_row(f"{a} {b}", a) for a, b in pairs))
+    now = _run(*(_row(f"{a} {b}", b) for a, b in pairs))
+    result = baseline.compare([before], [now])
+    assert [(c.before, c.now) for c in result.changes] == [
+        ("abstain", "contradicted"),
+        ("supported", "contradicted"),
+        ("unreadable", "contradicted"),
+        ("abstain", "unreadable"),
+        ("contradicted", "unreadable"),
+        ("supported", "unreadable"),
+        ("contradicted", "abstain"),
+        ("supported", "abstain"),
+        ("unreadable", "abstain"),
+        ("abstain", "supported"),
+        ("contradicted", "supported"),
+        ("unreadable", "supported"),
+    ]
+    assert (result.same, result.only_now, result.only_before) == (4, 0, 0)
+
+
+def test_the_order_of_runs_and_rows_does_not_matter():
+    before = [_run(_row(f"a {n}", "supported")) for n in range(9)]
+    now = [_run(_row(f"a {n}", "contradicted" if n % 2 else "abstain")) for n in range(9)]
+    first = baseline.compare(before, now)
+    for seed in range(5):
+        random.Random(seed).shuffle(before)
+        random.Random(seed + 1).shuffle(now)
+        assert baseline.compare(before, now) == first
+
+
+def test_the_key_is_the_text_with_plain_spacing_and_the_claim_type():
+    before = _run(_row("a  1 mg\t daily ", "supported"), _row("a 1 mg daily", "abstain", "route"))
+    now = _run(_row("a 1 mg daily", "contradicted"), _row("a 1 mg daily", "abstain", "route"))
+    assert _changes(before, now) == [("a 1 mg daily", "supported", "contradicted")]
+
+
+def test_a_reworded_order_is_one_new_and_one_missing_claim_not_a_change():
+    result = baseline.compare(
+        [_run(_row("a 1 mg", "supported"))], [_run(_row("A 1 mg", "abstain"))]
+    )
+    assert result.changes == [] and (result.only_now, result.only_before) == (1, 1)
+
+
+def test_the_same_claim_more_than_once():
+    one = _run(_row("a", "supported"), _row("a", "contradicted"))
+    both = _run(_row("a", "contradicted"), _row("a", "contradicted"))
+    assert _changes(one, both) == [("a", "supported", "contradicted")]
+    assert _changes(both, both) == []
+    more = baseline.compare([one], [_run(*one["verdicts"], _row("a", "supported"))])
+    assert more.changes == [] and more.only_now == 1
+
+
+def test_an_unknown_verdict_counts_as_an_abstain():
+    assert _changes(_run(_row("a", "supported")), _run(_row("a", "new-word"))) == [
+        ("a", "supported", "abstain")
+    ]
+    assert _changes(_run(_row("a", "abstain")), _run(_row("a", None))) == []
+
+
+def test_changed_versions_are_named():
+    before = _run(_row("a", "supported"))
+    now = _run(_row("a", "supported"), kgVersion="kg-2", checksVersion=2, appVersion="0.5.0")
+    result = baseline.compare([before], [now, _run(_row("b", "supported"), appVersion="0.5.0")])
+    assert result.versions == [
+        ("appVersion", "not recorded", "0.5.0"),
+        ("kgVersion", "kg-1", "kg-1, kg-2"),
+        ("checksVersion", "1", "1, 2"),
+    ]
+    assert result.unrecorded == []
+
+
+def test_a_version_in_neither_report_is_named_as_unrecorded():
+    run = _run(_row("a", "supported"))
+    result = baseline.compare([run], [run])
+    assert result.versions == [] and result.unrecorded == ["appVersion"]
+
+
+@pytest.mark.parametrize("shape", ["observe", "verify"])
+def test_both_report_shapes_are_read(shape):
+    run = _run(_row("a", "supported"))
+    report = {"runs": [{"source": "s", "raw": run}], "skipped": []} if shape == "observe" else run
+    assert baseline.runs_of(report) == [run]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        None,
+        [],
+        {},
+        {"runs": []},
+        {"runs": [{"source": "s"}]},
+        {"runs": [{"raw": {"verdicts": []}}]},
+        {"runs": 3},
+        {"verdicts": "x"},
+        {"verdicts": [1]},
+        {"verdicts": [{"verdict": "supported"}]},
+    ],
+)
+def test_anything_else_is_not_a_report(report):
+    with pytest.raises(baseline.BaselineError):
+        baseline.runs_of(report)

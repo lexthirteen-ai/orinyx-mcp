@@ -34,14 +34,23 @@ inputs:
   check-interactions:
     description: "true to also check the orders of one record together for interactions. false does not turn off checkInteractions in a verify file."
     default: "false"
+  policy:
+    description: "A release policy file, such as .orinyx.yml. Its rules can only make the step stricter."
+    default: ""
+  baseline:
+    description: "The JSON report of an earlier check. The summary lists the claims whose verdict changed since."
+    default: ""
   artifact-name:
     description: "The name of the uploaded report. Use a different one for each use in a workflow run."
     default: orinyx-report
 
 outputs:
   exit-code:
-    description: "0 clean, 1 error, 2 flagged or unreadable, 3 not verified (an abstain). Empty when the check never started, which is not a pass."
+    description: "0 clean, 1 error, 2 flagged or unreadable, 3 not verified (an abstain), 4 blocked by the policy file. Empty when the check never started, which is not a pass."
     value: ${{ steps.check.outputs.exit-code }}
+  policy:
+    description: "allow or block. Empty without a policy file. allow does not turn a failed step into a pass."
+    value: ${{ steps.check.outputs.policy }}
   report:
     description: "Path to the JSON report on the runner. Empty when there is none."
     value: ${{ steps.check.outputs.report }}
@@ -87,6 +96,8 @@ runs:
         ORINYX_ACTION_TOOL: ${{ inputs.tool }}
         ORINYX_ACTION_TOOL_VERSION: ${{ inputs.tool-version }}
         ORINYX_ACTION_CHECK_INTERACTIONS: ${{ inputs.check-interactions }}
+        ORINYX_ACTION_POLICY: ${{ inputs.policy }}
+        ORINYX_ACTION_BASELINE: ${{ inputs.baseline }}
       run: |
         "$ORINYX_ACTION_WORK/venv/bin/python" -I "$GITHUB_ACTION_PATH/action/run.py"
 

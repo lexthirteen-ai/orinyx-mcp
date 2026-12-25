@@ -90,6 +90,8 @@ def answer(orders: list[str]) -> tuple[int, dict]:
         "runId": str(uuid.uuid5(uuid.NAMESPACE_URL, "\n".join(orders))),
         "aggregate": {"total": len(rows), **{name: verdicts.count(name) for name in names}},
         "verdicts": rows,
+        "kgVersion": "kg-stub",
+        "checksVersion": 1,
     }
 
 

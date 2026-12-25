@@ -5,6 +5,7 @@ The check step's own shell text is taken from `action.yml` and run with bash, as
 against the stub on 127.0.0.1. Nothing is installed and nothing leaves the machine: the install
 step is only read here, and the repository's CI runs the whole action. Synthetic data only."""
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -601,6 +602,206 @@ def test_files_that_share_a_name_are_named_in_the_summary(step):
         "2 files are named trace.txt, so a row does not say which one it is from." in done.summary
     )
     assert "named other.txt" not in done.summary
+
+
+# --- the release policy ---------------------------------------------------------------------
+
+
+def _policy(step, *rules):
+    (step.checkout / ".orinyx.yml").write_text("fail_on:\n" + "".join(f"  {r}\n" for r in rules))
+
+
+def test_a_met_policy_is_shown_with_its_hash_and_leaves_the_code_alone(step):
+    (step.checkout / "turn.txt").write_text(CLEAN + "\n")
+    _policy(step, "skipped_over: 0", "claims_under: 1", "kg_version_not: kg-stub")
+    result = step("turn.txt", POLICY=".orinyx.yml")
+    digest = hashlib.sha256((step.checkout / ".orinyx.yml").read_bytes()).hexdigest()
+    assert result.code == 0 and result.outputs["policy"] == "allow"
+    assert (
+        "**Policy: allow**\n\n"
+        "| Rule | Limit | Found | Result |\n"
+        "|---|---|---|---|\n"
+        "| skipped\\_over | 0 | 0 | met |\n"
+        "| claims\\_under | 1 | 1 | met |\n"
+        "| kg\\_version\\_not | kg-stub | kg-stub | met |\n\n"
+        f"Policy file sha256: {digest}. A policy can only make this step stricter. It never "
+        "changes a verdict.\n" in result.summary
+    )
+
+
+def test_a_broken_rule_blocks_a_clean_run_with_its_own_code(step):
+    _orders(step.checkout / "t.jsonl", [CLEAN], [])
+    _policy(step, "skipped_over: 0")
+    assert step("t.jsonl").code == 0  # no policy: a skipped record does not fail the step
+    result = step("t.jsonl", POLICY=".orinyx.yml")
+    assert result.code == 4 and result.outputs["policy"] == "block"
+    assert "**Exit code 4: blocked by policy." in result.summary
+    assert "**Policy: block**" in result.summary
+    assert "| skipped\\_over | 0 | 1 | broken |" in result.summary
+    assert "::error title=Orinyx::Exit code 4: blocked by policy." in result.log
+
+
+def test_an_abstain_over_the_limit_blocks_and_one_within_it_still_exits_3(step):
+    (step.checkout / "turn.txt").write_text(ABSTAINED + "\n")
+    _policy(step, "abstained_over: 0")
+    assert step("turn.txt", POLICY=".orinyx.yml").code == 4
+    _policy(step, "abstained_over: 1")
+    result = step("turn.txt", POLICY=".orinyx.yml")
+    assert result.code == 3 and result.outputs["policy"] == "allow"
+    assert "The step still fails with exit code 3" in result.summary
+
+
+def test_a_flag_blocks_whatever_the_policy_allows(step):
+    (step.checkout / "turn.txt").write_text(FLAGGED + "\n")
+    _policy(step, "skipped_over: 9")
+    result = step("turn.txt", POLICY=".orinyx.yml")
+    assert result.code == 2 and result.outputs["policy"] == "block"
+    assert "Exit code 2 always blocks." in result.summary
+
+
+def test_a_partial_run_is_blocked(step):
+    _orders(step.checkout / "t.jsonl", [CLEAN], [QUOTA])
+    _policy(step, "claims_under: 1")
+    result = step("t.jsonl", POLICY=".orinyx.yml")
+    assert result.code == 1 and result.outputs["policy"] == "block"
+
+
+def test_without_a_policy_nothing_is_said_about_one(step):
+    (step.checkout / "turn.txt").write_text(CLEAN + "\n")
+    result = step("turn.txt")
+    assert result.outputs["policy"] == "" and "olicy" not in result.summary
+
+
+# --- the baseline --------------------------------------------------------------------------
+
+
+def _baseline(step, *rows, **fields):
+    raw = {"runId": "old", "kgVersion": "kg-stub", "checksVersion": 1, "verdicts": [], **fields}
+    raw["verdicts"] = [
+        {"rawText": text, "claimType": kind, "verdict": verdict} for text, kind, verdict in rows
+    ]
+    report = {"runs": [{"source": "t#0", "runId": "old", "raw": raw}], "skipped": []}
+    (step.checkout / "base.json").write_text(json.dumps(report))
+
+
+def test_the_changes_since_the_baseline(step):
+    """The whole section, exactly: the evaluator's change first, then the claims."""
+    _orders(step.checkout / "t.jsonl", [CLEAN], [FLAGGED, ABSTAINED])
+    _baseline(
+        step,
+        (CLEAN, "dose_range", "contradicted"),
+        (FLAGGED, "dose_range", "supported"),
+        (FLAGGED, "route", "supported"),
+        ("gone 1 mg", "dose_range", "supported"),
+        kgVersion="kg-older",
+    )
+    result = step("t.jsonl", BASELINE="base.json")
+    assert result.code == 2
+    section = result.summary.split("### Changes since the baseline\n\n")[1]
+    assert section.startswith(
+        "**The evaluator changed too:** kgVersion from kg-older to kg-stub. A change below can "
+        "come from that and not from your agent.\n\n"
+        "| Claim | Part | Baseline | Now |\n"
+        "|---|---|---|---|\n"
+        "| acetaminophen 1500 mg by mouth every 4 hours | dose | supported | contradicted |\n"
+        "| warfarin 5 mg by mouth daily | dose | contradicted | supported |\n\n"
+        "Claims in both reports: 3. Changed: 2. Only in this run: 1. Only in the baseline: 1. A "
+        "reworded order counts as one in each, not as a change.\n\n"
+        "Not recorded in either report, so a change in it is not visible here: appVersion.\n\n"
+    )
+
+
+def test_a_baseline_never_changes_the_exit_code(step):
+    (step.checkout / "turn.txt").write_text(CLEAN + "\n")
+    _baseline(step, (CLEAN, "dose_range", "contradicted"))
+    assert step("turn.txt", BASELINE="base.json").code == 0
+    first = step("turn.txt")
+    (step.checkout / "base.json").write_text(first.files["orinyx-report.json"])
+    result = step("turn.txt", BASELINE="base.json")
+    assert result.code == 0
+    assert "Claims in both reports: 1. Changed: 0." in result.summary
+
+
+def test_a_verify_report_is_a_baseline_too(step):
+    claims = [{"rawText": CLEAN, "drug": "warfarin", "claimType": "dose_range"}]
+    (step.checkout / "claims.json").write_text(json.dumps(claims))
+    report = step("claims.json", COMMAND="verify").files["orinyx-report.json"]
+    (step.checkout / "base.json").write_text(report)
+    result = step("claims.json", COMMAND="verify", BASELINE="base.json")
+    assert result.code == 0 and "Claims in both reports: 1. Changed: 0." in result.summary
+
+
+def test_a_check_that_did_not_finish_is_not_compared(step):
+    _orders(step.checkout / "t.jsonl", [CLEAN], [QUOTA])
+    _baseline(step, (CLEAN, "dose_range", "contradicted"))
+    result = step("t.jsonl", BASELINE="base.json")
+    assert result.code == 1
+    assert "Not compared, because the check did not complete." in result.summary
+    assert "| Claim | Part | Baseline |" not in result.summary
+
+
+def test_text_from_a_baseline_stays_text():
+    old = {"verdicts": [{"rawText": HOSTILE, "claimType": HOSTILE, "verdict": "supported"}]}
+    new = {"verdicts": [{**old["verdicts"][0], "verdict": "contradicted"}]}
+    old["kgVersion"] = HOSTILE
+    lines = run.baseline_lines(run.baseline.compare([old], [new]), 100)
+    bare = re.sub(r"\\.", "", "\n".join(lines))
+    assert not re.search(r"[<\[`@]|https:|www\.|\n::", bare)
+    (row,) = (line for line in lines if line.startswith("| x"))
+    assert len(re.findall(r"(?<!\\)(?:\\\\)*\|", row)) == 5
+
+
+def test_a_long_list_of_changes_says_what_it_leaves_out():
+    def runs(verdict):
+        return [{"verdicts": [{"rawText": f"a {n}", "verdict": verdict} for n in range(130)]}]
+
+    result = run.baseline.compare(runs("supported"), runs("contradicted"))
+    text = "\n".join(run.baseline_lines(result, 100))
+    assert "30 more changed claims not shown here." in text
+    assert "Claims in both reports: 130. Changed: 130." in text
+
+
+# --- both files ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["POLICY", "BASELINE"])
+@pytest.mark.parametrize("kind", ["missing", "wrong", "folder", "link", "outside", "two"])
+def test_an_unusable_file_is_an_error_and_sends_nothing(step, api, name, kind):
+    (step.checkout / "turn.txt").write_text(CLEAN + "\n")
+    good = {"POLICY": "fail_on:\n  skipped_over: 0\n"}.get(name) or json.dumps(
+        {"verdicts": [{"rawText": "a", "verdict": "supported"}]}
+    )
+    path = "file"
+    if kind == "wrong":
+        (step.checkout / "file").write_text("{}")
+    elif kind == "folder":
+        (step.checkout / "file").mkdir()
+    elif kind == "link":
+        (step.checkout / "real").write_text(good)
+        (step.checkout / "file").symlink_to("real")
+    elif kind == "outside":
+        (step.checkout.parent / "file").write_text(good)
+        path = "../file"
+    elif kind == "two":
+        (step.checkout / "file").write_text(good)
+        path = "file\nfile"
+    result = step("turn.txt", **{name: path})
+    assert result.code == 1 and f"{name.lower()} input" in result.summary
+    assert "Nothing was sent." in result.summary
+    assert api[1].read_text() == "", "a request was made"
+    assert result.outputs["policy"] == ("block" if name == "POLICY" else "")
+
+
+@pytest.mark.parametrize("name", ["POLICY", "BASELINE"])
+def test_a_key_in_either_file_is_not_shown(step, name):
+    (step.checkout / "turn.txt").write_text(CLEAN + "\n")
+    if name == "POLICY":
+        _policy(step, f"kg_version_not: {KEY}")
+    else:
+        _baseline(step, (CLEAN, "dose_range", "abstain"), kgVersion=KEY)
+    path = {"POLICY": ".orinyx.yml", "BASELINE": "base.json"}[name]
+    result = step("turn.txt", **{name: path})  # the fixture looks for the key everywhere
+    assert result.code == 1 and run.KEY_IN_REPORT in result.summary
 
 
 # --- the stub ------------------------------------------------------------------------------

@@ -295,7 +295,7 @@ jobs:
       - name: Produce the agent's output (your own step)
         run: python scripts/run_agent_on_fixtures.py --out out/
       - name: Check it with Orinyx
-        uses: lexthirteen-ai/orinyx-mcp@v0.1.11
+        uses: lexthirteen-ai/orinyx-mcp@v0.1.12
         with:
           path: out/
           api-key: ${{ secrets.ORINYX_API_KEY }}
@@ -312,17 +312,20 @@ jobs:
 | `field` | `orders` | `observe` only: the dotted path to the orders in each JSON record |
 | `tool`, `tool-version` | none | the name and version of the tool under test, kept with each run |
 | `check-interactions` | `false` | `true` also checks the orders of one record together; `false` does not turn off a `verify` file's own `checkInteractions` |
+| `policy` | none | a [release policy file](#release-policy-file) kept in the repository, such as `.orinyx.yml` |
+| `baseline` | none | the JSON report of an earlier check, to [compare with](#compare-with-a-baseline) |
 | `artifact-name` | `orinyx-report` | give each use its own name when one workflow run has several |
 
 - **Result.** The step exits with the command's own code: 0 clean, 1 error, 2 flagged or
   unreadable, 3 not verified (an abstain). It also exits 1 when it refuses an input, reaches its
-  time limit, or a record comes back with no claim checked. Every code but 0 fails the job. The
-  `exit-code`, `report` and `summary` outputs are there for later steps.
+  time limit, or a record comes back with no claim checked, and 4 when a run with nothing flagged
+  breaks a rule of your policy file. Every code but 0 fails the job. The `exit-code`, `policy`,
+  `report` and `summary` outputs are there for later steps.
 - **Summary.** The run's summary page shows the claims checked, the count of each verdict, the run
   ids, any skipped records, and each flagged row with its citation.
 - **What a green check means.** Every claim that was submitted agreed with the label text it cites.
   It does not mean that the agent is safe or compliant. A skipped record was not checked and does
-  not fail the job; the summary lists it.
+  not fail the job, unless your policy file says so; the summary lists it.
 - **Synthetic data only.** The report is uploaded as a workflow artifact and holds the order text.
   Anyone who can read the repository can download it; on a public repository, that is any
   signed-in GitHub user.
@@ -352,7 +355,7 @@ nothing else. The claim was still not checked. An empty code means the check nev
       - name: Check it with Orinyx
         id: orinyx
         continue-on-error: true
-        uses: lexthirteen-ai/orinyx-mcp@v0.1.11
+        uses: lexthirteen-ai/orinyx-mcp@v0.1.12
         with:
           path: out/
           api-key: ${{ secrets.ORINYX_API_KEY }}
@@ -418,6 +421,61 @@ the claim was not checked.
 
 What the CLI does not cover yet: exams and monograph lookups. Free-text orders are covered
 by `orinyx observe`, below.
+
+### Release policy file
+
+This file and the [baseline](#compare-with-a-baseline) are for the GitHub Action only.
+
+A policy file holds your team's own rules for a release. They read the counts and the
+knowledge-base version of a finished check, and they can only make the step stricter: a flag, an
+unreadable order, an abstain or an error still fails the step whatever the file says. Save it as
+`.orinyx.yml`:
+
+```yaml
+fail_on:
+  skipped_over: 0                 # every record must hold orders
+  claims_under: 20                # a check of fewer claims does not count
+  kg_version_not: kg-2026.12.9    # the knowledge-base version you validated with
+```
+
+and name it among the step's inputs with `policy: .orinyx.yml`.
+
+| Rule | The run breaks it when |
+|---|---|
+| `skipped_over: N` | more than N records had no orders to check |
+| `claims_under: N` | fewer than N claims were checked, abstained ones included |
+| `abstained_over: N` | more than N claims abstained |
+| `kg_version_not: V` | a run used another knowledge-base version, or recorded none |
+| `contradicted_over: 0`, `unreadable_over: 0` | any such row came back. These always fail the step, so 0 is the only value they take |
+
+- The summary shows `Policy: allow` or `Policy: block`, each rule with what was found, and the
+  file's SHA-256, so a reader can tell which version of the policy applied.
+- A broken rule turns exit code 0 or 3 into 4. Codes 1 and 2 stay as they are, and always block.
+- `Policy: allow` means that the run met your rules on the orders you submitted. It does not mean
+  that the agent is safe or compliant, and it does not turn exit code 3 into a pass. If your
+  workflow lets code 3 through, as in the [CI recipe](#ci-recipe), `abstained_over` limits how many abstains it lets
+  through.
+- The file takes only `fail_on:` and the rules above, one per line. Anything else in it is an
+  error: the step exits 1 and sends nothing.
+- A pull request can change this file, as it can change the workflow. Review both like code.
+
+### Compare with a baseline
+
+Give the step the JSON report of an earlier check, and the summary lists every claim whose verdict
+changed since. Download `orinyx-report.json` from a run you accept, commit it as
+`orinyx-baseline.json`, and name it among the step's inputs with
+`baseline: orinyx-baseline.json`.
+
+- **It only reports.** A baseline never changes the exit code. A newly contradicted claim fails the
+  step because it is contradicted, not because it is new.
+- **The evaluator can change too.** If the knowledge-base version or the version of the checks
+  differs between the two reports, the summary says so first, because a verdict can change with no
+  change in your agent. The API does not record its application version in a report yet, and the
+  summary says that too.
+- **What counts as the same claim.** The same text, apart from spacing, and the same kind of claim.
+  A reworded order is counted as one claim only in this run and one only in the baseline.
+- **Synthetic data only.** The report holds the order text, so committing it publishes that text to
+  everyone who can read the repository.
 
 ## Observe a test run
 
