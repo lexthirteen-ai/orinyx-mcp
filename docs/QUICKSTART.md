@@ -476,8 +476,8 @@ changed since. Download `orinyx-report.json` from a run you accept, commit it as
   change in your agent. The API does not record its application version in a report yet, and the
   summary says that too.
 - **What counts as the same claim.** The same text, apart from spacing, and the same kind of claim.
-  Where one text names more than one drug, the drug too. If claims still cannot be told apart, the
-  summary says how many.
+  Where one text names more than one drug, the drug too. If it still cannot tell which claim
+  changed, the summary says how many it could be.
   A reworded order is counted as one claim only in this run and one only in the baseline.
 - **Synthetic data only.** The report holds the order text, so committing it publishes that text to
   everyone who can read the repository.

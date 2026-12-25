@@ -3,7 +3,7 @@ an earlier report. It compares two outputs of the API and judges neither.
 
 A claim is known by its text, with runs of white space read as one space, and its claim type. A
 reworded order is therefore a new claim and a missing one, and is counted as that. Claims that
-share both are told apart by the drug their row names."""
+share both are told apart by the drug their row names, where both reports name it."""
 
 from collections import Counter
 from collections.abc import Iterable, Mapping
@@ -37,7 +37,7 @@ class Comparison:
     same: int
     only_now: int
     only_before: int
-    unclear: int  # share text, type and drug, with mixed verdicts: a swap would not be seen
+    unclear: int  # share text, type and drug, and which one changed cannot be told
     versions: list[tuple[str, str, str]]  # (name, before, now), changed ones only
     unrecorded: list[str]  # not in both reports, so a change in them cannot be seen
 
@@ -69,7 +69,7 @@ def _one_line(value: object) -> str:
 
 
 def _claims(runs: Iterable[Mapping]) -> dict[tuple[str, str], dict[str, list[str]]]:
-    """(text, claim type) -> drug -> the verdicts of those rows."""
+    """(text, claim type) -> drug, in lower case -> the verdicts of those rows."""
     claims: dict[tuple[str, str], dict[str, list[str]]] = {}
     for run in runs:
         for row in run.get("verdicts") or []:
@@ -77,25 +77,42 @@ def _claims(runs: Iterable[Mapping]) -> dict[tuple[str, str], dict[str, list[str
             verdict = row.get("verdict")
             known = isinstance(verdict, str) and verdict in KNOWN_VERDICTS
             drugs = claims.setdefault(key, {})
-            drugs.setdefault(_one_line(row.get("drug")), []).append(verdict if known else "abstain")
+            drugs.setdefault(_one_line(row.get("drug")).casefold(), []).append(
+                verdict if known else "abstain"
+            )
     return claims
 
 
 def _pairs(
     old: dict[str, list[str]], new: dict[str, list[str]]
-) -> Iterable[tuple[str, list[str], list[str]]]:
-    """(drug to show, verdicts before, verdicts now) for the claims of one text and type."""
-    before, now = ([v for verdicts in side.values() for v in verdicts] for side in (old, new))
-    if len(before) == len(now) == 1:  # one claim in each: the text and type say which
-        return [("", before, now)]
-    drugs = sorted(old.keys() | new.keys())
-    return [(d if len(drugs) > 1 else "", old.get(d, []), new.get(d, [])) for d in drugs]
+) -> list[tuple[str, list[str], list[str]]]:
+    """(drug to show, verdicts before, verdicts now) for the claims of one text and type. The
+    drugs that both reports name are compared each on their own. The rest are compared together:
+    the API can name one drug in another way after an update, and that must not hide a change."""
+    named = sorted(old.keys() & new.keys())
+    pairs = [(drug, old[drug], new[drug]) for drug in named]
+    rest = [[d for d in sorted(side) if d not in named] for side in (old, new)]
+    if any(rest):
+        verdicts = [[v for d in ds for v in side[d]] for ds, side in zip(rest, (old, new), strict=True)]
+        pairs.append((rest[1][0] if len(rest[1]) == 1 else "", *verdicts))
+    return pairs if len(pairs) > 1 else [("", *pair[1:]) for pair in pairs]
 
 
-def _version(runs: Iterable[Mapping], name: str) -> str | None:
-    """None when any run does not record it."""
+def _unclear(was: list[str], became: list[str]) -> int:
+    """How many claims of one text, type and drug may each be the one that changed."""
+    small, large = sorted((was, became), key=len)
+    mixed = len(set(large)) > 1 and (len(small) < len(large) or len(set(small)) > 1)
+    return len(large) if small and mixed else 0
+
+
+def _versions(runs: Iterable[Mapping], name: str) -> tuple[set[str], bool]:
+    """The recorded values, and whether every run records one."""
     values = [run.get(name) for run in runs]
-    return None if None in values else ", ".join(sorted({str(value) for value in values}))
+    return {str(value) for value in values if value is not None}, None not in values
+
+
+def _shown(values: set[str], complete: bool) -> str:
+    return ", ".join([*sorted(values), *([] if complete else [NOT_RECORDED])])
 
 
 def compare(before: list[dict], now: list[dict]) -> Comparison:
@@ -105,8 +122,7 @@ def compare(before: list[dict], now: list[dict]) -> Comparison:
         for drug, was, became in _pairs(old.get(key, {}), new.get(key, {})):
             a, b = Counter(was), Counter(became)
             same += (a & b).total()
-            if len(a) > 1 and len(b) > 1:
-                unclear += max(len(was), len(became))
+            unclear += _unclear(was, became)
             left = sorted((a - b).elements(), key=_ORDER.index)
             right = sorted((b - a).elements(), key=_ORDER.index)
             changed = [Change(*key, drug, *pair) for pair in zip(left, right, strict=False)]
@@ -114,13 +130,17 @@ def compare(before: list[dict], now: list[dict]) -> Comparison:
             only_before += len(left) - len(changed)
             only_now += len(right) - len(changed)
     changes.sort(key=lambda c: (_ORDER.index(c.now), c.text, c.claim_type, c.drug, c.before))
-    versions = [(name, _version(before, name), _version(now, name)) for name in VERSIONS]
+    versions = [(name, _versions(before, name), _versions(now, name)) for name in VERSIONS]
     return Comparison(
         changes=changes,
         same=same,
         only_now=only_now,
         only_before=only_before,
         unclear=unclear,
-        versions=[v for v in versions if None not in v and v[1] != v[2]],
-        unrecorded=[name for name, *both in versions if None in both],
+        versions=[
+            (name, _shown(*was), _shown(*became))
+            for name, was, became in versions
+            if was[0] and became[0] and was[0] != became[0]
+        ],
+        unrecorded=[name for name, was, became in versions if not (was[1] and became[1])],
     )

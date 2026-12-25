@@ -750,7 +750,8 @@ def test_the_changes_since_the_baseline(step):
         "| warfarin 5 mg by mouth daily | dose | contradicted | supported |\n\n"
         "Claims in both reports: 3. Changed: 2. Only in this run: 1. Only in the baseline: 1. A "
         "reworded order counts as one in each, not as a change.\n\n"
-        "Not recorded in both reports, so a change in it is not visible here: appVersion.\n\n"
+        "Not recorded in at least one of the reports, so a change in it may not show here: "
+        "appVersion.\n\n"
     )
 
 
@@ -902,6 +903,15 @@ def test_a_key_in_either_file_is_not_shown(step, name):
     path = {"POLICY": ".orinyx.yml", "BASELINE": "base.json"}[name]
     result = step("turn.txt", **{name: path})  # the fixture looks for the key everywhere
     assert result.code == 1 and run.KEY_IN_REPORT in result.summary
+
+
+def test_a_bad_baseline_still_shows_the_policy_and_its_hash(step):
+    (step.checkout / "turn.txt").write_text(CLEAN + "\n")
+    _policy(step, "claims_under: 1")
+    (step.checkout / "base.json").write_text("{}")
+    result = step("turn.txt", POLICY=".orinyx.yml", BASELINE="base.json")
+    digest = hashlib.sha256((step.checkout / ".orinyx.yml").read_bytes()).hexdigest()
+    assert result.code == 1 and f"Policy file sha256: {digest}." in result.summary
 
 
 def test_a_met_policy_does_not_say_allow_when_the_report_is_thrown_away(step):

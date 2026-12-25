@@ -409,12 +409,12 @@ def baseline_lines(result: baseline.Comparison | None, limit: int) -> list[str]:
     if result.unclear:
         lines += [
             f"{result.unclear} claims share their text, part and drug with a claim of another "
-            "verdict, so two of them trading verdicts would not show here.",
+            "verdict, so which of them changed cannot be told.",
             "",
         ]
     if result.unrecorded:
         lines += [
-            "Not recorded in both reports, so a change in it is not visible here: "
+            "Not recorded in at least one of the reports, so a change in it may not show here: "
             f"{', '.join(result.unrecorded)}.",
             "",
         ]
@@ -572,7 +572,8 @@ def main(env: Mapping[str, str]) -> int:
             raise ActionError(KEY_IN_INPUT)
         unread = not_read(paths, env)
         shared = shared_names(paths)
-        rules, before = policy_input(env), baseline_input(env)
+        rules = policy_input(env)
+        before = baseline_input(env)
         code, out, err = run_cli(args, env, key)
         print(*log_lines(err, key), sep="\n", flush=True)
         if key in out:

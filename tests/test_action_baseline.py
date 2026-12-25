@@ -100,6 +100,54 @@ def test_a_claim_that_is_alone_in_both_reports_does_not_need_its_drug():
     assert (change.drug, change.before, change.now) == ("", "supported", "contradicted")
 
 
+def test_a_drug_written_another_way_does_not_hide_a_change():
+    """The API reads the drug from the order, so its wording can change with the knowledge base."""
+
+    def twice(drug, verdict):
+        return _run(*[_row("a", verdict, drug=drug)] * 2)
+
+    result = baseline.compare([twice("x tab", "abstain")], [twice("x", "contradicted")])
+    assert [(c.drug, c.before, c.now) for c in result.changes] == [
+        ("", "abstain", "contradicted")
+    ] * 2
+    assert (result.only_now, result.only_before) == (0, 0)
+
+    def two(second, verdict):
+        return _run(_row("a", "supported", drug="m"), _row("a", verdict, drug=second))
+
+    for name in ("W", "w sodium"):  # another case, and another name
+        result = baseline.compare([two("w", "supported")], [two(name, "contradicted")])
+        assert [(c.before, c.now) for c in result.changes] == [("supported", "contradicted")]
+        assert (result.same, result.only_now, result.only_before) == (1, 0, 0)
+
+
+def test_several_renamed_drugs_are_compared_together_worst_first():
+    before = _run(_row("a", "supported", drug="m"), _row("a", "supported", drug="n"))
+    now = _run(_row("a", "contradicted", drug="x"), _row("a", "supported", drug="y"))
+    result = baseline.compare([before], [now])
+    assert [(c.before, c.now) for c in result.changes] == [("supported", "contradicted")]
+    assert (result.same, result.only_now, result.only_before) == (1, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("before", "now", "unclear"),
+    [
+        ("CS", "CS", 2),  # the two may have traded verdicts
+        ("CS", "C", 2),  # either may be the one that is left
+        ("S", "SC", 2),
+        ("SS", "SC", 0),  # one supported claim became contradicted, whichever it was
+        ("CS", "CC", 0),
+        ("SS", "C", 0),
+        ("CS", "SSS", 0),
+        ("CS", "", 0),
+    ],
+)
+def test_when_claims_cannot_be_told_apart(before, now, unclear):
+    words = {"C": "contradicted", "S": "supported"}
+    runs = [_run(*(_row("a", words[v], drug="x") for v in side)) for side in (before, now)]
+    assert baseline.compare([runs[0]], [runs[1]]).unclear == unclear
+
+
 def test_a_removed_claim_is_not_reported_as_a_change():
     both = _run(_row("a", "contradicted"), _row("a", "supported"))
     result = baseline.compare([both], [_run(_row("a", "supported"))])
@@ -137,6 +185,9 @@ def test_a_version_that_some_runs_do_not_record_is_unrecorded():
     run, bare = _run(_row("a", "supported")), {"verdicts": [_row("b", "supported")]}
     result = baseline.compare([run], [run, bare])
     assert result.versions == []
+    newer = _run(_row("a", "supported"), kgVersion="kg-2")
+    changed = baseline.compare([run], [newer, bare])
+    assert changed.versions == [("kgVersion", "kg-1", "kg-2, not recorded")]
     assert result.unrecorded == ["appVersion", "kgVersion", "checksVersion"]
 
 
