@@ -795,10 +795,10 @@ def test_a_shorter_summary_also_shortens_the_changes(monkeypatch):
         return [{"runId": "r", "verdicts": rows}]
 
     compared = run.baseline.compare(runs("supported"), runs("contradicted"))
-    monkeypatch.setattr(run, "MAX_SUMMARY_BYTES", 5_000)
+    monkeypatch.setattr(run, "MAX_SUMMARY_BYTES", 2_500)
     lines = run.partial(run.baseline_lines, compared)
     text = run.fitted_summary(2, [("a", runs("contradicted")[0])], [], None, [], [], [], lines)
-    assert len(text.encode()) <= 5_000 and "more changed claims not shown here." in text
+    assert len(text.encode()) <= 2_500 and "more changed claims not shown here." in text
 
 
 def test_a_verify_report_is_a_baseline_too(step):
