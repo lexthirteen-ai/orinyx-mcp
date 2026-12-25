@@ -479,6 +479,8 @@ changed since. Download `orinyx-report.json` from a run you accept, commit it as
   Where one text names more than one drug, the drug too. If it still cannot tell which claim
   changed, the summary says how many it could be.
   A reworded order is counted as one claim only in this run and one only in the baseline.
+- **Review it like code.** A pull request can change this file too, and so what the summary lists as
+  changed. A flagged row still fails the step.
 - **Synthetic data only.** The report holds the order text, so committing it publishes that text to
   everyone who can read the repository.
 

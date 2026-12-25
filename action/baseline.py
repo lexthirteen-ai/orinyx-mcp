@@ -57,7 +57,10 @@ def runs_of(report: object) -> list[dict]:
     try:
         runs = [run["raw"] for run in report["runs"]] if "runs" in report else [report]
         rows = [row for run in runs for row in run["verdicts"]]
-        if rows and all(_is_row(row) for row in rows):
+        plain = all(
+            isinstance(run.get(v), str | int | float | None) for run in runs for v in VERSIONS
+        )
+        if rows and plain and all(_is_row(row) for row in rows):
             return runs
     except (AttributeError, KeyError, TypeError):
         pass
@@ -93,7 +96,9 @@ def _pairs(
     pairs = [(drug, old[drug], new[drug]) for drug in named]
     rest = [[d for d in sorted(side) if d not in named] for side in (old, new)]
     if any(rest):
-        verdicts = [[v for d in ds for v in side[d]] for ds, side in zip(rest, (old, new), strict=True)]
+        verdicts = [
+            [v for d in ds for v in side[d]] for ds, side in zip(rest, (old, new), strict=True)
+        ]
         pairs.append((rest[1][0] if len(rest[1]) == 1 else "", *verdicts))
     return pairs if len(pairs) > 1 else [("", *pair[1:]) for pair in pairs]
 

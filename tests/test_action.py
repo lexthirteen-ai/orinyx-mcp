@@ -914,6 +914,14 @@ def test_a_bad_baseline_still_shows_the_policy_and_its_hash(step):
     assert result.code == 1 and f"Policy file sha256: {digest}." in result.summary
 
 
+def test_a_key_that_a_cut_version_would_split_is_not_shown(step):
+    (step.checkout / "turn.txt").write_text(CLEAN + "\n")
+    _baseline(step, (CLEAN, "dose_range", "supported"), kgVersion="x" * 62 + KEY)
+    result = step("turn.txt", BASELINE="base.json")
+    assert result.code == 1 and run.KEY_IN_REPORT in result.summary
+    assert KEY[:12] not in result.summary.replace("\\", "")
+
+
 def test_a_met_policy_does_not_say_allow_when_the_report_is_thrown_away(step):
     (step.checkout / "turn.txt").write_text(CLEAN + "\n")
     _policy(step, "claims_under: 1")

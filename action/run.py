@@ -606,7 +606,9 @@ def main(env: Mapping[str, str]) -> int:
     text = fitted_summary(code, runs, skipped, problem, unread, shared, ruled, compared)
     # Escaped for Markdown, a key would still show on the page, and GitHub masks only its exact
     # text.
-    if key and key in text.replace("\\", ""):
+    # A version is cut before it is shown, so the baseline itself is searched too.
+    held = before is not None and key in json.dumps(before, ensure_ascii=False)
+    if key and (held or key in text.replace("\\", "")):
         code, problem = 1, KEY_IN_REPORT
         if report_path:
             Path(report_path).unlink()

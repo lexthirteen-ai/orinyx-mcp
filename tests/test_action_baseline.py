@@ -222,6 +222,7 @@ def test_both_report_shapes_are_read(shape):
         {"verdicts": [{"rawText": "a", "verdict": None}]},
         {"verdicts": [{"rawText": "a", "verdict": "supported", "claimType": {}}]},
         {"verdicts": [{"rawText": "a", "verdict": "supported", "drug": []}]},
+        {"kgVersion": ["kg-1"], "verdicts": [{"rawText": "a", "verdict": "supported"}]},
     ],
 )
 def test_anything_else_is_not_a_report(report):
