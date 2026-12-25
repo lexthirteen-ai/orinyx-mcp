@@ -7,8 +7,8 @@ import pytest
 from action import baseline
 
 
-def _row(text, verdict, claim_type="dose_range"):
-    return {"rawText": text, "claimType": claim_type, "verdict": verdict}
+def _row(text, verdict, claim_type="dose_range", **more):
+    return {"rawText": text, "claimType": claim_type, "verdict": verdict, **more}
 
 
 def _run(*rows, **fields):
@@ -74,6 +74,46 @@ def test_the_same_claim_more_than_once():
     assert more.changes == [] and more.only_now == 1
 
 
+def test_claims_with_the_same_text_are_told_apart_by_their_drug():
+    """One sentence can name two drugs. Two verdicts trading places is two changes."""
+
+    def run(metformin, warfarin):
+        rows = [_row("m and w", metformin, drug="m"), _row("m and w", warfarin, drug="w")]
+        return _run(*rows)
+
+    result = baseline.compare(
+        [run("contradicted", "supported")], [run("supported", "contradicted")]
+    )
+    assert [(c.drug, c.before, c.now) for c in result.changes] == [
+        ("w", "supported", "contradicted"),
+        ("m", "contradicted", "supported"),
+    ]
+    assert (result.same, result.only_now, result.only_before, result.unclear) == (0, 0, 0, 0)
+
+
+def test_a_claim_that_is_alone_in_both_reports_does_not_need_its_drug():
+    before, now = (
+        _run(_row("a", "supported", drug="x")),
+        _run(_row("a", "contradicted", drug="X y")),
+    )
+    (change,) = baseline.compare([before], [now]).changes
+    assert (change.drug, change.before, change.now) == ("", "supported", "contradicted")
+
+
+def test_a_removed_claim_is_not_reported_as_a_change():
+    both = _run(_row("a", "contradicted"), _row("a", "supported"))
+    result = baseline.compare([both], [_run(_row("a", "supported"))])
+    assert result.changes == [] and (result.same, result.only_before) == (1, 1)
+
+
+def test_claims_that_cannot_be_told_apart_are_counted_as_unclear():
+    mixed = _run(_row("a", "contradicted", drug="x"), _row("a", "supported", drug="x"))
+    result = baseline.compare([mixed], [mixed])
+    assert result.changes == [] and result.unclear == 2
+    same = _run(_row("a", "supported"), _row("a", "supported"))
+    assert baseline.compare([same], [mixed]).unclear == 0
+
+
 def test_an_unknown_verdict_counts_as_an_abstain():
     assert _changes(_run(_row("a", "supported")), _run(_row("a", "new-word"))) == [
         ("a", "supported", "abstain")
@@ -87,11 +127,17 @@ def test_changed_versions_are_named():
     now = _run(_row("a", "supported"), kgVersion="kg-2", checksVersion=2, appVersion="0.5.0")
     result = baseline.compare([before], [now, _run(_row("b", "supported"), appVersion="0.5.0")])
     assert result.versions == [
-        ("appVersion", "not recorded", "0.5.0"),
         ("kgVersion", "kg-1", "kg-1, kg-2"),
         ("checksVersion", "1", "1, 2"),
     ]
-    assert result.unrecorded == []
+    assert result.unrecorded == ["appVersion"]  # new in this report is not a change
+
+
+def test_a_version_that_some_runs_do_not_record_is_unrecorded():
+    run, bare = _run(_row("a", "supported")), {"verdicts": [_row("b", "supported")]}
+    result = baseline.compare([run], [run, bare])
+    assert result.versions == []
+    assert result.unrecorded == ["appVersion", "kgVersion", "checksVersion"]
 
 
 def test_a_version_in_neither_report_is_named_as_unrecorded():
@@ -124,6 +170,7 @@ def test_both_report_shapes_are_read(shape):
         {"verdicts": [{"rawText": "a", "verdict": []}]},
         {"verdicts": [{"rawText": "a", "verdict": None}]},
         {"verdicts": [{"rawText": "a", "verdict": "supported", "claimType": {}}]},
+        {"verdicts": [{"rawText": "a", "verdict": "supported", "drug": []}]},
     ],
 )
 def test_anything_else_is_not_a_report(report):

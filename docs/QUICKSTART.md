@@ -453,11 +453,12 @@ and name it among the step's inputs with `policy: .orinyx.yml`.
 - A broken rule turns exit code 0 or 3 into 4. Codes 1 and 2 stay as they are, and always block.
 - `Policy: allow` means that the run met your rules on the orders you submitted. It does not mean
   that the agent is safe or compliant, and it does not turn exit code 3 into a pass. If your
-  workflow lets code 3 through, as in the [CI recipe](#ci-recipe), `abstained_over` limits how many abstains it lets
-  through.
+  workflow lets code 3 through, as in the [CI recipe](#ci-recipe), `abstained_over`
+  limits how many abstains it lets through.
 - The file takes only `fail_on:` and the rules above, one per line. Anything else in it is an
   error: the step exits 1 and sends nothing.
 - A pull request can change this file, as it can change the workflow. Review both like code.
+- The file does nothing until the `policy` input names it.
 
 ### Compare with a baseline
 
@@ -466,6 +467,8 @@ changed since. Download `orinyx-report.json` from a run you accept, commit it as
 `orinyx-baseline.json`, and name it among the step's inputs with
 `baseline: orinyx-baseline.json`.
 
+- **Keep it out of the folder you check.** There it would be read as a record without orders, and
+  break `skipped_over: 0`.
 - **It only reports.** A baseline never changes the exit code. A newly contradicted claim fails the
   step because it is contradicted, not because it is new.
 - **The evaluator can change too.** If the knowledge-base version or the version of the checks
@@ -473,6 +476,8 @@ changed since. Download `orinyx-report.json` from a run you accept, commit it as
   change in your agent. The API does not record its application version in a report yet, and the
   summary says that too.
 - **What counts as the same claim.** The same text, apart from spacing, and the same kind of claim.
+  Where one text names more than one drug, the drug too. If claims still cannot be told apart, the
+  summary says how many.
   A reworded order is counted as one claim only in this run and one only in the baseline.
 - **Synthetic data only.** The report holds the order text, so committing it publishes that text to
   everyone who can read the repository.

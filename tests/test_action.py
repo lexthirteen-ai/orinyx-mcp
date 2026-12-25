@@ -651,7 +651,10 @@ def test_a_broken_rule_blocks_a_clean_run_with_its_own_code(step):
 def test_an_abstain_over_the_limit_blocks_and_one_within_it_still_exits_3(step):
     (step.checkout / "turn.txt").write_text(ABSTAINED + "\n")
     _policy(step, "abstained_over: 0")
-    assert step("turn.txt", POLICY=".orinyx.yml").code == 4
+    blocked = step("turn.txt", POLICY=".orinyx.yml")
+    assert blocked.code == 4
+    for text in (blocked.summary, blocked.log):
+        assert "Exit code 4: blocked by policy." in text and "The run is also not verified" in text
     _policy(step, "abstained_over: 1")
     result = step("turn.txt", POLICY=".orinyx.yml")
     assert result.code == 3 and result.outputs["policy"] == "allow"
@@ -671,6 +674,39 @@ def test_a_partial_run_is_blocked(step):
     _policy(step, "claims_under: 1")
     result = step("t.jsonl", POLICY=".orinyx.yml")
     assert result.code == 1 and result.outputs["policy"] == "block"
+    # No rule may look met when the check did not complete.
+    digest = hashlib.sha256((step.checkout / ".orinyx.yml").read_bytes()).hexdigest()
+    assert (
+        "**Policy: block**\n\nNot evaluated, because the check did not complete.\n\n"
+        f"Policy file sha256: {digest}.\n" in result.summary
+    )
+    assert "| Rule |" not in result.summary
+
+
+def test_what_each_rule_counts():
+    """One run with a different number of each verdict, so no two counts can be mixed up."""
+    words = {"supported": 1, "contradicted": 2, "unreadable": 3, "abstain": 4}
+    rows = [
+        {"rawText": "a", "claimType": "route", "verdict": word}
+        for word, times in words.items()
+        for _ in range(times)
+    ]
+    found, versions = run.found_in([("a", {"kgVersion": "kg-1", "verdicts": rows})], ["x"] * 5)
+    assert found == {
+        "contradicted": 2,
+        "unreadable": 3,
+        "abstained": 4,
+        "skipped": 5,
+        "claims": 10,
+    }
+    assert versions == {"kg-1"}
+
+
+def test_a_run_without_a_version_breaks_the_version_rule():
+    rules = run.policy.read(b"fail_on:\n  kg_version_not: kg-1\n")
+    runs = [("a", {**_api_run(), "kgVersion": "kg-1"}), ("b", _api_run())]
+    (check,) = run.policy.evaluate(rules, *run.found_in(runs, []))
+    assert (check.found, check.met) == ("kg-1, not recorded", False)
 
 
 def test_without_a_policy_nothing_is_said_about_one(step):
@@ -714,7 +750,7 @@ def test_the_changes_since_the_baseline(step):
         "| warfarin 5 mg by mouth daily | dose | contradicted | supported |\n\n"
         "Claims in both reports: 3. Changed: 2. Only in this run: 1. Only in the baseline: 1. A "
         "reworded order counts as one in each, not as a change.\n\n"
-        "Not recorded in either report, so a change in it is not visible here: appVersion.\n\n"
+        "Not recorded in both reports, so a change in it is not visible here: appVersion.\n\n"
     )
 
 
@@ -727,6 +763,42 @@ def test_a_baseline_never_changes_the_exit_code(step):
     result = step("turn.txt", BASELINE="base.json")
     assert result.code == 0
     assert "Claims in both reports: 1. Changed: 0." in result.summary
+
+
+@pytest.mark.parametrize(("limit", "code"), [("1", 3), ("0", 4)])
+def test_an_unverified_or_blocked_run_is_still_compared(step, limit, code):
+    (step.checkout / "turn.txt").write_text(ABSTAINED + "\n")
+    _policy(step, f"abstained_over: {limit}")
+    _baseline(step, (ABSTAINED, "dose_range", "supported"))
+    result = step("turn.txt", POLICY=".orinyx.yml", BASELINE="base.json")
+    assert result.code == code
+    assert "| dose | supported | abstain |" in result.summary
+
+
+def test_claims_that_share_a_text_are_shown_with_their_drug():
+    def runs(first, second):
+        rows = [("m", first), ("w", second)]
+        return [{"verdicts": [{"rawText": "m and w", "drug": d, "verdict": v} for d, v in rows]}]
+
+    result = run.baseline.compare(runs("contradicted", "supported"), runs("supported", "abstain"))
+    text = "\n".join(run.baseline_lines(result, 100))
+    assert "| m and w \\(w\\) |" in text and "| m and w \\(m\\) |" in text
+    mixed = [*runs("supported", "abstain")]
+    mixed[0]["verdicts"] = [{**row, "drug": "m"} for row in mixed[0]["verdicts"]]
+    text = "\n".join(run.baseline_lines(run.baseline.compare(mixed, mixed), 100))
+    assert "2 claims share their text, part and drug with a claim of another verdict" in text
+
+
+def test_a_shorter_summary_also_shortens_the_changes(monkeypatch):
+    def runs(verdict):
+        rows = [{"rawText": f"a {n}", "claimType": "route", "verdict": verdict} for n in range(60)]
+        return [{"runId": "r", "verdicts": rows}]
+
+    compared = run.baseline.compare(runs("supported"), runs("contradicted"))
+    monkeypatch.setattr(run, "MAX_SUMMARY_BYTES", 5_000)
+    lines = run.partial(run.baseline_lines, compared)
+    text = run.fitted_summary(2, [("a", runs("contradicted")[0])], [], None, [], [], [], lines)
+    assert len(text.encode()) <= 5_000 and "more changed claims not shown here." in text
 
 
 def test_a_verify_report_is_a_baseline_too(step):
@@ -830,6 +902,15 @@ def test_a_key_in_either_file_is_not_shown(step, name):
     path = {"POLICY": ".orinyx.yml", "BASELINE": "base.json"}[name]
     result = step("turn.txt", **{name: path})  # the fixture looks for the key everywhere
     assert result.code == 1 and run.KEY_IN_REPORT in result.summary
+
+
+def test_a_met_policy_does_not_say_allow_when_the_report_is_thrown_away(step):
+    (step.checkout / "turn.txt").write_text(CLEAN + "\n")
+    _policy(step, "claims_under: 1")
+    _baseline(step, (CLEAN, "dose_range", "abstain"), kgVersion=KEY)
+    result = step("turn.txt", POLICY=".orinyx.yml", BASELINE="base.json")
+    assert result.code == 1 and result.outputs["policy"] == "block"
+    assert "**Policy: block**" in result.summary and "allow" not in result.summary
 
 
 # --- the stub ------------------------------------------------------------------------------

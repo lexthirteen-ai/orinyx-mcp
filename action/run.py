@@ -341,13 +341,26 @@ def _version_text(text: str) -> str:
     return plain(text if len(text) <= MAX_VERSION else text[:MAX_VERSION] + "...")
 
 
+def meaning(code: int, runs: list[tuple[str, dict]]) -> str:
+    text = MEANING[code]
+    if code == policy.BLOCKED and found_in(runs, [])[0]["abstained"]:
+        text += " The run is also not verified: the label text did not settle at least one claim."
+    return text
+
+
+def unevaluated_lines(rules: policy.Policy | None) -> list[str]:
+    """The policy's lines when the check did not complete, so that no rule looks met."""
+    lines = ["**Policy: block**", "", "Not evaluated, because the check did not complete.", ""]
+    return [*lines, f"Policy file sha256: {rules.sha256}.", ""] if rules else lines
+
+
 def policy_lines(word: str, code: int, checks: list[policy.Check], sha256: str) -> list[str]:
     rows = [
         [plain(c.rule), plain(c.limit), _version_text(c.found), "met" if c.met else "broken"]
         for c in checks
     ]
     lines = [f"**Policy: {word}**", "", *_table(["Rule", "Limit", "Found", "Result"], rows), ""]
-    if code in (1, 2):
+    if code == 2:
         lines += [f"Exit code {code} always blocks.", ""]
     if code == 3:
         lines += ["The step still fails with exit code 3: no policy lets an abstain pass.", ""]
@@ -375,7 +388,12 @@ def baseline_lines(result: baseline.Comparison | None, limit: int) -> list[str]:
         ]
     if result.changes:
         rows = [
-            [plain(c.text), plain(_part({"claimType": c.claim_type})), c.before, c.now]
+            [
+                plain(f"{c.text} ({c.drug})" if c.drug else c.text),
+                plain(_part({"claimType": c.claim_type})),
+                c.before,
+                c.now,
+            ]
             for c in result.changes[:limit]
         ]
         lines += _table(["Claim", "Part", "Baseline", "Now"], rows)
@@ -388,9 +406,15 @@ def baseline_lines(result: baseline.Comparison | None, limit: int) -> list[str]:
         f"{result.only_before}. A reworded order counts as one in each, not as a change.",
         "",
     ]
+    if result.unclear:
+        lines += [
+            f"{result.unclear} claims share their text, part and drug with a claim of another "
+            "verdict, so two of them trading verdicts would not show here.",
+            "",
+        ]
     if result.unrecorded:
         lines += [
-            "Not recorded in either report, so a change in it is not visible here: "
+            "Not recorded in both reports, so a change in it is not visible here: "
             f"{', '.join(result.unrecorded)}.",
             "",
         ]
@@ -410,7 +434,12 @@ def summary(
 ) -> str:
     """The step summary, with at most `limit` rows in each table. `ruled` holds the policy's
     lines, and `compared` gives the baseline's for a row limit."""
-    lines = ["## Orinyx medication claim check", "", f"**Exit code {code}: {MEANING[code]}**", ""]
+    lines = [
+        "## Orinyx medication claim check",
+        "",
+        f"**Exit code {code}: {meaning(code, runs)}**",
+        "",
+    ]
     if problem:
         lines += [problem, ""]
     if code == 1 and runs:
@@ -562,10 +591,13 @@ def main(env: Mapping[str, str]) -> int:
             raise ActionError(NOTHING_CHECKED)
     except ActionError as exc:
         code, problem = 1, str(exc)
-    if rules:
+    if rules and code != 1:
         checks = policy.evaluate(rules, *found_in(runs, skipped))
         word, code = policy.decide(code, checks)
         ruled = policy_lines(word, code, checks, rules.sha256)
+    wanted = bool(env.get("ORINYX_ACTION_POLICY", "").strip())
+    if wanted and code == 1:
+        word, ruled = "block", unevaluated_lines(rules)
     if before is not None:
         now = [raw for _, raw in runs]
         result = None if code == 1 else baseline.compare(before, now)
@@ -578,9 +610,10 @@ def main(env: Mapping[str, str]) -> int:
         if report_path:
             Path(report_path).unlink()
             report_path = ""
-        text = summary(code, [], [], problem)
-    if code == 1 and env.get("ORINYX_ACTION_POLICY", "").strip():
-        word = "block"  # also when the check stopped before the policy was read
+        runs = []
+        if wanted:  # whatever it said of the report that is now gone
+            word, ruled = "block", unevaluated_lines(rules)
+        text = summary(code, [], [], problem, ruled=ruled)
     summary_path = work / "orinyx-summary.md"
     summary_path.write_text(text, encoding="utf-8")
     _append(env.get("GITHUB_STEP_SUMMARY"), text)
@@ -588,7 +621,7 @@ def main(env: Mapping[str, str]) -> int:
         env.get("GITHUB_OUTPUT"),
         f"exit-code={code}\npolicy={word}\nreport={report_path}\nsummary={summary_path}\n",
     )
-    message = f"Exit code {code}: {problem or MEANING[code]}"
+    message = f"Exit code {code}: {problem or meaning(code, runs)}"
     print(message if code == 0 else f"::error title=Orinyx::{message}", flush=True)
     return code
 
