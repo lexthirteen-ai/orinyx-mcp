@@ -787,7 +787,7 @@ def test_claims_that_share_a_text_are_shown_with_their_drug():
     mixed = [*runs("supported", "abstain")]
     mixed[0]["verdicts"] = [{**row, "drug": "m"} for row in mixed[0]["verdicts"]]
     text = "\n".join(run.baseline_lines(run.baseline.compare(mixed, mixed), 100))
-    assert "2 claims share their text, part and drug with a claim of another verdict" in text
+    assert "2 claims share their text and part with a claim of another verdict" in text
 
 
 def test_a_shorter_summary_also_shortens_the_changes(monkeypatch):
@@ -893,16 +893,21 @@ def test_an_unusable_file_is_an_error_and_sends_nothing(step, api, name, kind):
     assert result.outputs["policy"] == ("block" if name == "POLICY" else "")
 
 
-@pytest.mark.parametrize("name", ["POLICY", "BASELINE"])
-def test_a_key_in_either_file_is_not_shown(step, name):
+def test_a_key_in_the_policy_is_not_shown(step):
     (step.checkout / "turn.txt").write_text(CLEAN + "\n")
-    if name == "POLICY":
-        _policy(step, f"kg_version_not: {KEY}")
-    else:
-        _baseline(step, (CLEAN, "dose_range", "abstain"), kgVersion=KEY)
-    path = {"POLICY": ".orinyx.yml", "BASELINE": "base.json"}[name]
-    result = step("turn.txt", **{name: path})  # the fixture looks for the key everywhere
+    _policy(step, f"kg_version_not: {KEY}")
+    result = step("turn.txt", POLICY=".orinyx.yml")  # the fixture looks for the key everywhere
     assert result.code == 1 and run.KEY_IN_REPORT in result.summary
+
+
+@pytest.mark.parametrize("before_the_key", ["", "x" * 62])  # the longer one would be cut inside it
+def test_a_key_in_the_baseline_is_refused_and_sends_nothing(step, api, before_the_key):
+    (step.checkout / "turn.txt").write_text(CLEAN + "\n")
+    _baseline(step, (CLEAN, "dose_range", "supported"), kgVersion=before_the_key + KEY)
+    result = step("turn.txt", BASELINE="base.json")
+    assert result.code == 1 and "baseline input: it holds the API key." in result.summary
+    assert KEY[:12] not in result.summary.replace("\\", "")
+    assert api[1].read_text() == "", "a request was made"
 
 
 def test_a_bad_baseline_still_shows_the_policy_and_its_hash(step):
@@ -914,20 +919,14 @@ def test_a_bad_baseline_still_shows_the_policy_and_its_hash(step):
     assert result.code == 1 and f"Policy file sha256: {digest}." in result.summary
 
 
-def test_a_key_that_a_cut_version_would_split_is_not_shown(step):
-    (step.checkout / "turn.txt").write_text(CLEAN + "\n")
-    _baseline(step, (CLEAN, "dose_range", "supported"), kgVersion="x" * 62 + KEY)
-    result = step("turn.txt", BASELINE="base.json")
-    assert result.code == 1 and run.KEY_IN_REPORT in result.summary
-    assert KEY[:12] not in result.summary.replace("\\", "")
-
-
 def test_a_met_policy_does_not_say_allow_when_the_report_is_thrown_away(step):
-    (step.checkout / "turn.txt").write_text(CLEAN + "\n")
+    (step.checkout / "out").mkdir()
+    (step.checkout / "out" / "turn.txt").write_text(CLEAN + "\n")
+    (step.checkout / "out" / f"{KEY}.pdf").write_text("")  # a name the summary would show
     _policy(step, "claims_under: 1")
-    _baseline(step, (CLEAN, "dose_range", "abstain"), kgVersion=KEY)
-    result = step("turn.txt", POLICY=".orinyx.yml", BASELINE="base.json")
+    result = step("out", POLICY=".orinyx.yml")
     assert result.code == 1 and result.outputs["policy"] == "block"
+    assert run.KEY_IN_REPORT in result.summary
     assert "**Policy: block**" in result.summary and "allow" not in result.summary
 
 

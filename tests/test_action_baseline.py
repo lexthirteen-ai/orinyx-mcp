@@ -121,6 +121,12 @@ def test_a_drug_written_another_way_does_not_hide_a_change():
         assert (result.same, result.only_now, result.only_before) == (1, 0, 0)
 
 
+def test_a_drug_is_shown_as_the_api_wrote_it():
+    before = _run(_row("a", "supported", drug="M"), _row("a", "supported", drug="W"))
+    now = _run(_row("a", "supported", drug="M"), _row("a", "contradicted", drug="W"))
+    assert [c.drug for c in baseline.compare([before], [now]).changes] == ["W"]
+
+
 def test_several_renamed_drugs_are_compared_together_worst_first():
     before = _run(_row("a", "supported", drug="m"), _row("a", "supported", drug="n"))
     now = _run(_row("a", "contradicted", drug="x"), _row("a", "supported", drug="y"))

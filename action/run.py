@@ -180,14 +180,21 @@ def policy_input(env: Mapping[str, str]) -> policy.Policy | None:
         raise ActionError(f"policy input: {exc}. Nothing was sent.") from None
 
 
-def baseline_input(env: Mapping[str, str]) -> list[dict] | None:
+def baseline_input(env: Mapping[str, str], key: str) -> list[dict] | None:
     data = file_input("baseline", env)
+    if data is None:
+        return None
     try:
-        return None if data is None else baseline.runs_of(json.loads(data))
+        runs = baseline.runs_of(json.loads(data))
+        # A version is cut before it is shown, so the key is looked for here, in all of it.
+        held = key in json.dumps(runs, ensure_ascii=False)
     except (ValueError, RecursionError):  # BaselineError is a ValueError
         raise ActionError(
             "baseline input: not the JSON report of an earlier check. Nothing was sent."
         ) from None
+    if held:
+        raise ActionError("baseline input: it holds the API key. Nothing was sent.")
+    return runs
 
 
 def not_read(paths: list[str], env: Mapping[str, str]) -> list[str]:
@@ -408,7 +415,7 @@ def baseline_lines(result: baseline.Comparison | None, limit: int) -> list[str]:
     ]
     if result.unclear:
         lines += [
-            f"{result.unclear} claims share their text, part and drug with a claim of another "
+            f"{result.unclear} claims share their text and part with a claim of another "
             "verdict, so which of them changed cannot be told.",
             "",
         ]
@@ -573,7 +580,7 @@ def main(env: Mapping[str, str]) -> int:
         unread = not_read(paths, env)
         shared = shared_names(paths)
         rules = policy_input(env)
-        before = baseline_input(env)
+        before = baseline_input(env, key)
         code, out, err = run_cli(args, env, key)
         print(*log_lines(err, key), sep="\n", flush=True)
         if key in out:
@@ -606,9 +613,7 @@ def main(env: Mapping[str, str]) -> int:
     text = fitted_summary(code, runs, skipped, problem, unread, shared, ruled, compared)
     # Escaped for Markdown, a key would still show on the page, and GitHub masks only its exact
     # text.
-    # A version is cut before it is shown, so the baseline itself is searched too.
-    held = before is not None and key in json.dumps(before, ensure_ascii=False)
-    if key and (held or key in text.replace("\\", "")):
+    if key and key in text.replace("\\", ""):
         code, problem = 1, KEY_IN_REPORT
         if report_path:
             Path(report_path).unlink()

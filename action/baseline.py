@@ -37,7 +37,7 @@ class Comparison:
     same: int
     only_now: int
     only_before: int
-    unclear: int  # share text, type and drug, and which one changed cannot be told
+    unclear: int  # share text and type, and which one changed cannot be told
     versions: list[tuple[str, str, str]]  # (name, before, now), changed ones only
     unrecorded: list[str]  # not in both reports, so a change in them cannot be seen
 
@@ -69,6 +69,12 @@ def runs_of(report: object) -> list[dict]:
 
 def _one_line(value: object) -> str:
     return " ".join(str(value or "").split())
+
+
+def _names(runs: Iterable[Mapping]) -> dict[str, str]:
+    """Each drug in lower case -> as the API wrote it, or the first of several spellings."""
+    names = {_one_line(row.get("drug")) for run in runs for row in run.get("verdicts") or []}
+    return {name.casefold(): name for name in sorted(names, reverse=True)}
 
 
 def _claims(runs: Iterable[Mapping]) -> dict[tuple[str, str], dict[str, list[str]]]:
@@ -121,7 +127,7 @@ def _shown(values: set[str], complete: bool) -> str:
 
 
 def compare(before: list[dict], now: list[dict]) -> Comparison:
-    old, new = _claims(before), _claims(now)
+    old, new, names = _claims(before), _claims(now), _names(now)
     changes, same, only_now, only_before, unclear = [], 0, 0, 0, 0
     for key in old.keys() | new.keys():
         for drug, was, became in _pairs(old.get(key, {}), new.get(key, {})):
@@ -130,7 +136,10 @@ def compare(before: list[dict], now: list[dict]) -> Comparison:
             unclear += _unclear(was, became)
             left = sorted((a - b).elements(), key=_ORDER.index)
             right = sorted((b - a).elements(), key=_ORDER.index)
-            changed = [Change(*key, drug, *pair) for pair in zip(left, right, strict=False)]
+            changed = [
+                Change(*key, names.get(drug, drug), *pair)
+                for pair in zip(left, right, strict=False)
+            ]
             changes += changed
             only_before += len(left) - len(changed)
             only_now += len(right) - len(changed)
