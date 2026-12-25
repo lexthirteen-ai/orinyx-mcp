@@ -378,6 +378,13 @@ def test_a_path_stays_in_the_workspace_or_the_runners_temporary_folder(step, api
     assert step(str(step.runner / "turn.txt")).code == 0
 
 
+def test_a_path_that_is_not_a_file_or_a_folder_is_refused(step, api):
+    os.mkfifo(step.checkout / "pipe.txt")
+    result = step("pipe.txt")
+    assert result.code == 1 and "path 1: is not a regular file. Nothing was sent." in result.summary
+    assert api[1].read_text() == "", "a request was made"
+
+
 def test_a_workspace_that_is_itself_reached_through_a_link_works(tmp_path, monkeypatch):
     (tmp_path / "real" / "out").mkdir(parents=True)
     (tmp_path / "real" / "out" / "a.txt").write_text(CLEAN)
@@ -761,11 +768,28 @@ def test_a_long_list_of_changes_says_what_it_leaves_out():
     assert "Claims in both reports: 130. Changed: 130." in text
 
 
+def test_a_long_version_cannot_push_the_flagged_rows_off_the_page(step):
+    """A pull request can change the baseline file, and an API could answer with anything."""
+    (step.checkout / "turn.txt").write_text(FLAGGED + "\n")
+    _baseline(step, (FLAGGED, "route", "supported"), kgVersion="x" * 1_200_000)
+    result = step("turn.txt", BASELINE="base.json")
+    assert result.code == 2 and "| FLAGGED | MODERATE |" in result.summary
+    assert len(result.summary) < 5_000
+
+    huge = {**_api_run(), "kgVersion": "y" * 1_200_000}
+    checks = run.policy.evaluate(
+        run.policy.read(b"fail_on:\n  kg_version_not: kg-1\n"), *run.found_in([("a", huge)], [])
+    )
+    assert len("".join(run.policy_lines("block", 2, checks, "0"))) < 2_000
+
+
 # --- both files ----------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("name", ["POLICY", "BASELINE"])
-@pytest.mark.parametrize("kind", ["missing", "wrong", "folder", "link", "outside", "two"])
+@pytest.mark.parametrize(
+    "kind", ["missing", "wrong", "folder", "link", "outside", "two", "pipe", "big"]
+)
 def test_an_unusable_file_is_an_error_and_sends_nothing(step, api, name, kind):
     (step.checkout / "turn.txt").write_text(CLEAN + "\n")
     good = {"POLICY": "fail_on:\n  skipped_over: 0\n"}.get(name) or json.dumps(
@@ -782,6 +806,10 @@ def test_an_unusable_file_is_an_error_and_sends_nothing(step, api, name, kind):
     elif kind == "outside":
         (step.checkout.parent / "file").write_text(good)
         path = "../file"
+    elif kind == "pipe":
+        os.mkfifo(step.checkout / "file")  # reading it would wait for ever
+    elif kind == "big":
+        (step.checkout / "file").write_text(good + " " * run.MAX_FILE_BYTES)
     elif kind == "two":
         (step.checkout / "file").write_text(good)
         path = "file\nfile"

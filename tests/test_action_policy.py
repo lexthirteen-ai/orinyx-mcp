@@ -99,6 +99,8 @@ def test_a_quoted_version_reads_as_the_version():
         ("fail_on:\n  kg_version_not: 'kg-1\n", "line 2"),
         ("fail_on: {skipped_over: 0}\n", "line 1"),
         ("allow_on:\n  skipped_over: 0\n", "line 1"),
+        ("fail_on:\n  skipped_over: 010\n", "line 2: takes a whole number"),
+        ("\ufefffail_on:\n  skipped_over: 0\n", "line 1: holds a tab, a control"),
     ],
 )
 def test_a_file_that_is_not_exactly_a_policy_is_refused(text, words):
@@ -115,3 +117,11 @@ def test_a_message_never_repeats_the_files_text():
 def test_bytes_that_are_not_text_are_refused():
     with pytest.raises(policy.PolicyError, match="not UTF-8"):
         policy.read(b"fail_on:\n  \xff: 0\n")
+
+
+@pytest.mark.parametrize("code", [0x2028, 0x2029, 0x85, 0x0B, 0x0C, 0x0D, 0x202E, 0x200B])
+def test_a_rule_cannot_hide_behind_a_comment(code):
+    """Some readers show these as nothing, or as part of the comment."""
+    text = f"fail_on:\n  # every record counts{chr(code)}  skipped_over: 999\n  claims_under: 1\n"
+    with pytest.raises(policy.PolicyError, match="line 2: holds a tab, a control"):
+        policy.read(text.encode())

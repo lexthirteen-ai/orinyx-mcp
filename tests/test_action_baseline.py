@@ -79,6 +79,7 @@ def test_an_unknown_verdict_counts_as_an_abstain():
         ("a", "supported", "abstain")
     ]
     assert _changes(_run(_row("a", "abstain")), _run(_row("a", None))) == []
+    assert _changes(_run(_row("a", "abstain")), _run(_row("a", {}))) == []
 
 
 def test_changed_versions_are_named():
@@ -119,6 +120,10 @@ def test_both_report_shapes_are_read(shape):
         {"verdicts": "x"},
         {"verdicts": [1]},
         {"verdicts": [{"verdict": "supported"}]},
+        {"verdicts": [{"rawText": "a", "verdict": {}}]},
+        {"verdicts": [{"rawText": "a", "verdict": []}]},
+        {"verdicts": [{"rawText": "a", "verdict": None}]},
+        {"verdicts": [{"rawText": "a", "verdict": "supported", "claimType": {}}]},
     ],
 )
 def test_anything_else_is_not_a_report(report):

@@ -14,6 +14,7 @@ from the API is escaped before it reaches the summary or the log.
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from collections import Counter
@@ -63,6 +64,10 @@ LINKED = (
 TOO_SLOW = "The check ran past 30 minutes and was stopped."
 # GitHub drops a step summary over 1 MiB. Shorter tables are tried until the summary fits.
 MAX_SUMMARY_BYTES = 900_000
+# Of a policy or baseline file.
+MAX_FILE_BYTES = 10_000_000
+# Characters shown of a version, or of a list of them.
+MAX_VERSION = 100
 ROW_LIMITS = (100, 25, 5, 0)
 
 
@@ -140,6 +145,13 @@ def _refuse_link(where: str, path: str, roots: list[str]) -> None:
         raise ActionError(f"{where}: {LINKED}")
 
 
+def _refuse_special(where: str, path: str | Path) -> None:
+    """Refuse a pipe or a device: reading one could wait until the job's own time limit."""
+    mode = os.stat(path).st_mode
+    if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+        raise ActionError(f"{where}: is not a regular file. Nothing was sent.")
+
+
 def file_input(name: str, env: Mapping[str, str]) -> bytes | None:
     """The bytes of the one file an optional input names, or None without the input."""
     path = env.get(f"ORINYX_ACTION_{name.upper()}", "").strip()
@@ -150,7 +162,12 @@ def file_input(name: str, env: Mapping[str, str]) -> bytes | None:
         raise ActionError(f"{where}: takes one file. Nothing was sent.")
     _refuse_link(where, path, _roots(env))
     try:
-        return Path(path).read_bytes()
+        _refuse_special(where, path)
+        with open(path, "rb") as file:
+            data = file.read(MAX_FILE_BYTES + 1)
+        if len(data) > MAX_FILE_BYTES:
+            raise ActionError(f"{where}: larger than 10 MB. Nothing was sent.")
+        return data
     except OSError:
         raise ActionError(f"{where}: cannot be read. Nothing was sent.") from None
 
@@ -183,11 +200,15 @@ def not_read(paths: list[str], env: Mapping[str, str]) -> list[str]:
         _refuse_link(f"path {number}", path, roots)
         linked = False
         try:
+            if os.path.exists(path):  # the command itself reports a missing one
+                _refuse_special(f"path {number}", path)
             for entry in sorted(Path(path).iterdir()) if os.path.isdir(path) else []:
                 if entry.suffix not in _OBSERVED_SUFFIXES or entry.is_dir():
                     names.append(entry.name)
                 elif entry.is_symlink():
                     linked = True
+                else:
+                    _refuse_special(f"path {number}", entry)
         except OSError:
             raise ActionError(f"path {number}: cannot be read. Nothing was sent.") from None
         if linked:
@@ -315,9 +336,14 @@ def found_in(runs: list[tuple[str, dict]], skipped: list[str]) -> tuple[dict[str
     return found, {str(run.get("kgVersion") or baseline.NOT_RECORDED) for _, run in runs}
 
 
+def _version_text(text: str) -> str:
+    """A version from a file or an API answer, cut so that it cannot crowd out the rows."""
+    return plain(text if len(text) <= MAX_VERSION else text[:MAX_VERSION] + "...")
+
+
 def policy_lines(word: str, code: int, checks: list[policy.Check], sha256: str) -> list[str]:
     rows = [
-        [plain(c.rule), plain(c.limit), plain(c.found), "met" if c.met else "broken"]
+        [plain(c.rule), plain(c.limit), _version_text(c.found), "met" if c.met else "broken"]
         for c in checks
     ]
     lines = [f"**Policy: {word}**", "", *_table(["Rule", "Limit", "Found", "Result"], rows), ""]
@@ -339,7 +365,9 @@ def baseline_lines(result: baseline.Comparison | None, limit: int) -> list[str]:
     if result is None:
         return [*lines, "Not compared, because the check did not complete.", ""]
     if result.versions:
-        named = "; ".join(f"{n} from {plain(a)} to {plain(b)}" for n, a, b in result.versions)
+        named = "; ".join(
+            f"{n} from {_version_text(a)} to {_version_text(b)}" for n, a, b in result.versions
+        )
         lines += [
             f"**The evaluator changed too:** {named}. A change below can come from that and not "
             "from your agent.",

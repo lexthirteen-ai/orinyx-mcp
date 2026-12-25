@@ -38,14 +38,23 @@ class Comparison:
     unrecorded: list[str]  # in neither report, so a change in them cannot be seen
 
 
+def _is_row(row: Mapping) -> bool:
+    return (
+        isinstance(row["rawText"], str)
+        and isinstance(row["verdict"], str)
+        and isinstance(row.get("claimType"), str | None)
+    )
+
+
 def runs_of(report: object) -> list[dict]:
-    """The API's runs in a saved report, of `observe` or `verify`."""
+    """The API's runs in a saved report, of `observe` or `verify`. The file may have been edited,
+    so the type of every value that is compared is checked here, before anything is sent."""
     try:
         runs = [run["raw"] for run in report["runs"]] if "runs" in report else [report]
         rows = [row for run in runs for row in run["verdicts"]]
-        if rows and all(isinstance(row["rawText"], str) and "verdict" in row for row in rows):
+        if rows and all(_is_row(row) for row in rows):
             return runs
-    except (KeyError, TypeError):
+    except (AttributeError, KeyError, TypeError):
         pass
     raise BaselineError("not a report")
 
@@ -58,7 +67,8 @@ def _verdicts(runs: Iterable[Mapping]) -> dict[tuple[str, str, int], str]:
         for row in run.get("verdicts") or []:
             key = (" ".join(str(row.get("rawText")).split()), str(row.get("claimType") or ""))
             verdict = row.get("verdict")
-            claims.setdefault(key, []).append(verdict if verdict in KNOWN_VERDICTS else "abstain")
+            known = isinstance(verdict, str) and verdict in KNOWN_VERDICTS
+            claims.setdefault(key, []).append(verdict if known else "abstain")
     return {
         (*key, number): verdict
         for key, verdicts in claims.items()

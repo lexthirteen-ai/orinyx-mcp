@@ -14,6 +14,7 @@ Anything else in the file is an error, never a rule that is quietly ignored."""
 
 import hashlib
 import re
+import unicodedata
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
@@ -32,9 +33,13 @@ RULES = (*_COUNTS, _VERSION_RULE)
 # These rows always fail the step, so a higher limit would promise something it cannot do.
 _ONLY_ZERO = ("contradicted_over", "unreadable_over")
 
-_HEAD = re.compile(r"fail_on:\s*(?:#.*)?")
-_RULE = re.compile(r"( +)([a-z_]+): +([^\s#]+)\s*(?:\s#.*)?")
-_NUMBER = re.compile(r"[0-9]{1,9}")
+_HEAD = re.compile(r"fail_on:(?: *| +#.*)")
+_RULE = re.compile(r"( +)([a-z_]+): +([^\s#]+)(?: *| +#.*)")
+# No leading zero: some YAML readers take 010 as 8.
+_NUMBER = re.compile(r"0|[1-9][0-9]{0,8}")
+# Control and format characters, and the separators that some readers show as a new line. A rule
+# after one could look like part of a comment.
+_HIDDEN = {"Cc", "Cf", "Zl", "Zp"}
 _VERSION = re.compile(r"""(['"]?)([A-Za-z0-9][A-Za-z0-9._-]{0,63})\1""")
 
 
@@ -79,8 +84,13 @@ def read(data: bytes) -> Policy:
         raise PolicyError("not UTF-8 text") from None
     rules: dict[str, int | str] = {}
     started, indent = False, None
-    for number, line in enumerate(text.splitlines(), start=1):
-        if not line.strip() or line.lstrip().startswith("#"):
+    for number, line in enumerate(text.split("\n"), start=1):
+        line = line.removesuffix("\r")
+        if any(unicodedata.category(character) in _HIDDEN for character in line):
+            raise PolicyError(
+                f"line {number}: holds a tab, a control character or an invisible character"
+            )
+        if not line.strip(" ") or line.lstrip(" ").startswith("#"):
             continue
         if not started:
             if not _HEAD.fullmatch(line):
