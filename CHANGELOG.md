@@ -17,7 +17,14 @@ All notable changes to this project are recorded here. The format is based on
   never changes the exit code. See
   [Compare with a baseline](docs/QUICKSTART.md#compare-with-a-baseline).
 
-The `orinyx` command, the MCP tools and their output are unchanged.
+### Changed
+
+- The MCP tools `verify_medications`, `verify_order_text` and `get_verification` also return the
+  API's result as structured content, beside the same readable table, and declare its output
+  schema. The table's text is unchanged. If the API's answer holds text that is not valid Unicode,
+  the tool returns the table with an error in place of the structured content.
+
+The `orinyx` command and its output are unchanged.
 
 ## [0.1.11] - 2026-12-23
 
