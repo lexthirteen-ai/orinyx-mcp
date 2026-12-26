@@ -197,13 +197,15 @@ def test_the_warning_check_finds_a_key_section_without_the_warning():
 # --- the docs ------------------------------------------------------------------------------
 
 
-def test_staging_deploy_supplies_the_image_revision_to_the_build():
+def test_staging_deploy_names_its_app_and_supplies_the_image_revision_to_the_build():
     lines = _read("docs/DEPLOY.md").replace("\\\n", " ").splitlines()
     staging = [
         line for line in lines if line.startswith("fly deploy ") and "fly.staging.toml" in line
     ]
     assert len(staging) == 1
     command = shlex.split(staging[0])
+    # An exported FLY_APP would otherwise win over the app in fly.staging.toml.
+    assert command[command.index("-a") + 1] == "orinyx-mcp-staging"
     assert command[command.index("--image-label") + 1] == "$release_sha"
     assert command[command.index("--label") + 1] == "org.opencontainers.image.revision=$release_sha"
     assert command[command.index("--build-arg") + 1] == "COMMIT_SHA=$release_sha"

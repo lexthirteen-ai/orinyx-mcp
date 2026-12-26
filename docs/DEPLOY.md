@@ -36,10 +36,12 @@ target using `fly releases -a <app>` and `fly image show -a <app>` for the targe
 
 For staging, run the following from the clean checkout of the approved MCP commit.
 Pass its full SHA to the Docker build as well as to both labels. The build argument
-supplies the value that the running server reads at `/health`.
+supplies the value that the running server reads at `/health`. Name the app with `-a`: an
+exported `FLY_APP` takes precedence over the app in `fly.staging.toml`, so without the flag
+this command could deploy the staging settings to another app.
 
 ```bash
-fly deploy -c fly.staging.toml --ha=false \
+fly deploy -c fly.staging.toml --ha=false -a orinyx-mcp-staging \
   --image-label "$release_sha" \
   --label "org.opencontainers.image.revision=$release_sha" \
   --build-arg "COMMIT_SHA=$release_sha"

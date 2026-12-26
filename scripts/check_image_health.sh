@@ -16,12 +16,14 @@ import json
 import sys
 import time
 from urllib.error import URLError
-from urllib.request import urlopen
+from urllib.request import ProxyHandler, build_opener
 
+# Loopback only: a proxy set in the container's environment must not receive this request.
+opener = build_opener(ProxyHandler({}))
 deadline = time.monotonic() + 30
 while True:
     try:
-        with urlopen("http://127.0.0.1:8000/health", timeout=2) as response:
+        with opener.open("http://127.0.0.1:8000/health", timeout=2) as response:
             actual = json.load(response)["commitSha"]
         break
     except URLError as exc:
