@@ -295,7 +295,7 @@ jobs:
       - name: Produce the agent's output (your own step)
         run: python scripts/run_agent_on_fixtures.py --out out/
       - name: Check it with Orinyx
-        uses: lexthirteen-ai/orinyx-mcp@v0.1.12
+        uses: lexthirteen-ai/orinyx-mcp@v0.1.13
         with:
           path: out/
           api-key: ${{ secrets.ORINYX_API_KEY }}
@@ -355,7 +355,7 @@ nothing else. The claim was still not checked. An empty code means the check nev
       - name: Check it with Orinyx
         id: orinyx
         continue-on-error: true
-        uses: lexthirteen-ai/orinyx-mcp@v0.1.12
+        uses: lexthirteen-ai/orinyx-mcp@v0.1.13
         with:
           path: out/
           api-key: ${{ secrets.ORINYX_API_KEY }}
