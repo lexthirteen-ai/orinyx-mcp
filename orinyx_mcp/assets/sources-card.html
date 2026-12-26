@@ -39,15 +39,16 @@ const SourcesReader = (() => {
   }
 
   /** The table beside the card marks a citation with a missing part INCOMPLETE, so the card
-      leaves it out rather than show it as a source. */
-  function citations(result) {
+      leaves it out rather than show it as a source. A chat app that cannot open links may
+      also block new tabs, so there the address is shown as text to copy, never a dead link. */
+  function citations(result, canOpenLinks) {
     const verdicts = result?.isError ? null : result?.structuredContent?.verdicts;
     return (Array.isArray(verdicts) ? verdicts : []).map((verdict) => verdict?.citation)
       .filter((citation) => PARTS.every((part) => text(citation?.[part])))
       .map(({ source, section, sourceId, citation, url }) => ({
         title: text(citation) ? citation : source,
         details: [text(citation) && source, section, `id ${sourceId}`].filter(Boolean).join(" · "),
-        url: link(url),
+        [canOpenLinks ? "link" : "address"]: link(url),
       }));
   }
   return { citations };
@@ -65,18 +66,18 @@ const SourcesReader = (() => {
     return node;
   };
 
-  function item({ title, details, url }) {
+  function item({ title, details, link, address }) {
     const row = document.createElement("li");
-    const name = make(url ? "a" : "span", title);
-    if (url) {
-      Object.assign(name, { href: url, target: "_blank", rel: "noopener noreferrer" });
+    const name = make(link ? "a" : "span", title);
+    if (link) {
+      Object.assign(name, { href: link, target: "_blank", rel: "noopener noreferrer" });
       name.addEventListener("click", (event) => {
-        if (!openLinks) return;
         event.preventDefault();
-        post({ id: ++requestId, method: "ui/open-link", params: { url } });
+        post({ id: ++requestId, method: "ui/open-link", params: { url: link } });
       });
     }
     row.append(name, make("small", details));
+    if (address) row.append(make("small", address));
     return row;
   }
 
@@ -107,7 +108,7 @@ const SourcesReader = (() => {
       post({ method: "ui/notifications/initialized" });
       sizes.observe(document.body);
     } else if (message.method === "ui/notifications/tool-result") {
-      list.replaceChildren(...SourcesReader.citations(message.params).map(item));
+      list.replaceChildren(...SourcesReader.citations(message.params, openLinks).map(item));
       section.hidden = list.childElementCount === 0;
     } else if (message.method === "ui/notifications/host-context-changed") {
       theme(message.params);

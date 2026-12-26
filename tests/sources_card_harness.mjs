@@ -16,10 +16,10 @@ const run = (...cited) => ({ structuredContent: { runId: "x",
 
 test("each attached citation is listed in the API's order, a repeated one included", () => {
   const other = { ...LABEL, sourceId: "label-1" };
-  const listed = citations(run(LABEL, null, other, LABEL));
+  const listed = citations(run(LABEL, null, other, LABEL), true);
   assert.deepEqual(listed.map((row) => row.details), ["label-2", "label-1", "label-2"].map(
     (id) => `DailyMed · Indications · id ${id}`));
-  assert.deepEqual(listed[0], { title: LABEL.citation, url: LABEL.url,
+  assert.deepEqual(listed[0], { title: LABEL.citation, link: LABEL.url,
     details: "DailyMed · Indications · id label-2" });
   assert.ok(!JSON.stringify(listed).includes("uncited"));
 });
@@ -33,10 +33,20 @@ test("a citation with a missing part is not shown as a source", () => {
   assert.equal(citations(run({ ...LABEL, citation: null }))[0].title, "DailyMed");
 });
 
-test("only an https address becomes a link", () => {
+test("a chat app that cannot open links gets the address as text, never a link", () => {
+  for (const canOpenLinks of [false, undefined]) {
+    const [row] = citations(run(LABEL), canOpenLinks);
+    assert.equal(row.address, LABEL.url);
+    assert.equal(row.link, undefined);
+  }
+  assert.equal(citations(run(LABEL), true)[0].address, undefined);
+});
+
+test("only an https address is shown", () => {
   for (const url of ["http://example.org/a", "javascript:alert(1)", "data:text/html,x",
     "//example.org/a", "https://", " https://example.org/a"]) {
-    assert.equal(citations(run({ ...LABEL, url }))[0].url, null, url);
+    assert.equal(citations(run({ ...LABEL, url }), true)[0].link, null, url);
+    assert.equal(citations(run({ ...LABEL, url }), false)[0].address, null, url);
   }
 });
 
