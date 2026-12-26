@@ -84,15 +84,15 @@ GitHub release tags alone do not upload a package to PyPI. For each PyPI release
    - Workflow filename: `release.yml` (not a path)
    - Environment: `testpypi` on TestPyPI
    - Environment: `pypi` on PyPI
-   No PyPI API token or GitHub repository secret is needed. For CHA-142 L5b, add exactly
+   No PyPI API token or GitHub repository secret is needed. Add exactly
    one Actions allowlist entry, shared by both publishing jobs (v1.14.3):
    `pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086`.
 4. Each release targets the version set in `orinyx_mcp/__init__.py`, alongside the other
    changes accumulating on `main`.
    Merge the engine API first, then the dashboard/MCP consumers; do not copy engine
-   authorization into either client. The package version is set to `0.1.7`; review
+   authorization into either client. The package version is set to `0.1.11`; review
    the combined release notes before tagging. Existing tags must not be moved. From
-   the reviewed release commit, create and push the matching `v0.1.7` tag. The workflow refuses a
+   the reviewed release commit, create and push the matching `v0.1.11` tag. The workflow refuses a
    tag/version mismatch, tests the package, then builds a wheel and sdist with
    `python -I -m build --no-isolation` and validates their metadata with Twine. The build
    tools come from `requirements-release.lock`, installed with their hashes in an
@@ -117,13 +117,12 @@ Do not announce PyPI availability until the upload and clean install succeed.
 The workflow does not change repository visibility, environment policies or PyPI
 account settings, and never creates a release tag itself. Account creation, 2FA, pending
 publisher registration, environment reviewer settings and the allowlist entry are Lex-only
-console actions. CHA-142 L5c's npm `orinyx` organization is also a Lex-only console action;
+console actions. The npm `orinyx` organization is also a Lex-only console action;
 this workflow publishes nothing to npm.
 
 ### Registry marker sequencing
 
-Lex's ruling of 2026-11-07, reaffirmed on 2026-11-08 in
-[CHA-178](https://linear.app/charmthirteen/issue/CHA-178):
+Lex's ruling of 2026-11-07, reaffirmed on 2026-11-08:
 
 > the marker lands on public `main` only after PyPI 0.1.5 is published under her account
 
@@ -133,8 +132,7 @@ occurrence and placement; and `--require-marker` on in the release workflow. Kee
 marker support and tests intact.
 
 The 0.1.5 PyPI description is frozen at upload, so the marker reaches PyPI with the next
-release. Publish that release before adding the Registry `packages` entry in
-[CHA-144](https://linear.app/charmthirteen/issue/CHA-144). The marker's premature landing in
+release. Publish that release before adding the Registry `packages` entry. The marker's premature landing in
 [PR #12](https://github.com/lexthirteen-ai/orinyx-mcp/pull/12), later reverted, stays on the
 record.
 

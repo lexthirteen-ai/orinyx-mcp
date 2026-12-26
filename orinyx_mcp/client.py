@@ -132,7 +132,9 @@ class ContextNotEvaluated(_Wire):
     count: int
 
 
-class VerificationResult(_Wire):
+class VerificationResponse(_Wire):
+    """Shared API fields for client validation and the MCP output schema."""
+
     run_id: str
     verdicts: list[Verdict]
     aggregate: Aggregate
@@ -140,6 +142,9 @@ class VerificationResult(_Wire):
     tool_version: str | None = None
     created_at: str | None = None
     context_not_evaluated: ContextNotEvaluated | None = None
+
+
+class VerificationResult(VerificationResponse):
     # The JSON exactly as the API returned it (for rendering and --json output).
     raw: dict = Field(default_factory=dict, exclude=True)
 

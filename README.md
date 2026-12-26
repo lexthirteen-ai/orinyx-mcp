@@ -21,13 +21,13 @@ no LLM in the verdict.
 Apache-2.0. This repository is a **client** of the [Orinyx](https://orinyx.io) API: it holds no
 rules, no reference data and no verdict logic, and every tool call is an ordinary REST request
 carrying your own credential. The one check it runs itself is a pre-flight refusal: `orinyx
-observe` screens what it reads for identifier-shaped text (the engine's own pattern list)
-before sending anything. Without an account you can [check the CLI installation](#install-from-pypi)
+observe` and `orinyx verify` screen what they read for identifier-shaped text (the engine's own
+pattern list) before sending anything. Without an account you can [check the CLI installation](#install-from-pypi)
 and read a [captured synthetic result](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/examples/first-run/expected/clean.txt).
 For a live check, sign in to the hosted connector or use [CLI login](#cli-login) on your computer.
 Self-serve API keys and the CLI or CI workflows that need a new key are **not available yet**.
 
-**Latest release: [0.1.7](https://github.com/lexthirteen-ai/orinyx-mcp/releases/tag/v0.1.7)**, on PyPI.
+**Latest release: [0.1.11](https://github.com/lexthirteen-ai/orinyx-mcp/releases/tag/v0.1.11)**, on PyPI.
 
 **Your first verification**
 
@@ -1019,7 +1019,8 @@ key wins. Headless CI verification requires an existing `ork_live_` key issued b
 Self-serve keys and CI verification for developers who need a key are **not available yet**.
 Signing in to the hosted connector from your agent does not sign in the CLI.
 
-`verify` takes structured claims. For orders as written, use `orinyx observe` or the
+`verify` takes structured claims. Before anything is sent, a claim that looks like it holds a
+patient identifier refuses the whole file. For orders as written, use `orinyx observe` or the
 `verify_order_text` tool. `observe` checks every order in an agent's saved output, one run per
 record: a `.txt` file is one record with one order per line; in `.jsonl` or `.json`, `--field`
 (default `orders`) is the dotted path to each record's orders; a directory reads its `.txt`,
@@ -1050,26 +1051,20 @@ help, in `--json` output or from the MCP server. To turn it off on a terminal, s
 drawn in the ANSI Shadow FIGlet font, from the TheDraw font collection, whose author is not
 recorded. Only the drawn text ships; the font file does not.
 
-A GitHub Actions step for existing key holders that fails the job on a flag (full recipe in
-[docs/QUICKSTART.md](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/docs/QUICKSTART.md#ci-recipe)):
+The GitHub Action in this repository, for existing key holders, runs `observe` or `verify` in a
+workflow, shows the flagged rows with their citations on the run's summary page, saves the JSON
+report, and fails the job on any exit code but 0:
 
 ```yaml
-- name: Check the agent's medication claims with Orinyx
-  env:
-    ORINYX_API_URL: ${{ secrets.ORINYX_API_URL }}
-    ORINYX_API_KEY: ${{ secrets.ORINYX_API_KEY }}
-  run: |
-    set +e
-    orinyx verify --file out/claims.json --tool my-agent --tool-version "${{ github.sha }}"
-    code=$?
-    case "$code" in
-      0) echo "clean" ;;
-      2) echo "::error::Orinyx flagged a claim or an unreadable order"; exit 2 ;;
-      3) echo "::error::some claims were not verified (abstain is unchecked, not safe)"; exit 3 ;;
-      *) echo "::error::orinyx failed (exit $code)"; exit 1 ;;
-    esac
+- name: Check the agent's medication orders with Orinyx
+  uses: lexthirteen-ai/orinyx-mcp@v0.1.11
+  with:
+    path: out/
+    api-key: ${{ secrets.ORINYX_API_KEY }}
 ```
 
+Inputs, permissions and what a green check means are in
+[docs/QUICKSTART.md](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/docs/QUICKSTART.md#ci-recipe).
 Keep the key in a repository secret, as above. **Never commit a client config file that holds
 a key**, such as `claude_desktop_config.json`, `.cursor/mcp.json` or a project `.mcp.json`.
 
