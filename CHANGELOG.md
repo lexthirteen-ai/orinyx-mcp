@@ -23,8 +23,10 @@ All notable changes to this project are recorded here. The format is based on
   API's result as structured content, beside the same readable table, and declare its output
   schema. The table's text is unchanged. If the API's answer holds text that is not valid Unicode,
   the tool returns the table with an error in place of the structured content.
+- `orinyx observe` prints a file name on one line, with its control characters escaped, so a file
+  name can no longer add or change lines in the output.
 
-The `orinyx` command and its output are unchanged.
+The exit codes and `--json` output of the `orinyx` command are unchanged.
 
 ## [0.1.11] - 2026-12-23
 
