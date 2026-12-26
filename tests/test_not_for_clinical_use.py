@@ -39,7 +39,7 @@ def test_instructions_open_with_the_statement():
     assert INSTRUCTIONS.startswith(TOOL_TEXT + " ")
 
 
-ARENA_TOOL_COUNT = 7
+ARENA_TOOL_COUNT = 10
 
 
 def _descriptions(server):

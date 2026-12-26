@@ -305,6 +305,20 @@ def build_server(
     handlers, level = list(root.handlers), root.level
     # The icons go to the constructor (the gateway subclass inherits it).
     server_options.setdefault("icons", server_icons())
+    if os.environ.get("ORINYX_ARENA_ENABLED") == "true":
+        from mcp.server.apps import Apps
+
+        from orinyx_mcp.arena_window import add_arena_window
+
+        # Extensions are fixed when the server is built, and it takes one Apps extension only:
+        # every window this server offers goes on the same one.
+        extensions = list(server_options.get("extensions") or ())
+        apps = next((item for item in extensions if isinstance(item, Apps)), None)
+        if apps is None:
+            apps = Apps()
+            extensions.append(apps)
+        add_arena_window(apps)
+        server_options["extensions"] = extensions
     try:
         server = server_class("orinyx", instructions=instructions, **server_options)
     finally:

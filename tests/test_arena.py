@@ -6,10 +6,12 @@ import uuid
 import httpx
 import pytest
 from orinyx_mcp.arena import (
+    call_mission_tool,
     get_battle,
     get_battle_events,
     get_report,
     list_battles,
+    list_challenges,
     start_challenge,
     start_rematch,
     submit_answer,
@@ -474,6 +476,9 @@ def test_existing_tool_list_is_unchanged_by_default_and_flag_registers_arena(mon
         "get_arena_battle_events",
         "get_arena_report",
         "list_arena_battles",
+        "list_arena_challenges",
+        "call_arena_mission_tool",
+        "watch_arena_battle",
     }
     monkeypatch.delenv("ORINYX_ARENA_ENABLED", raising=False)
     plain = build_server(lambda: None)
@@ -528,3 +533,356 @@ async def test_arena_write_tools_surface_the_account_quota_and_reset(monkeypatch
                 assert result.is_error, tool
                 error = result.content[0].text
                 assert "arena_quota_exceeded (429)" in error and reset in error, error
+
+
+# --- Season Zero: every case file and mission ----------------------------------------------------
+
+SEASON_ZERO = {
+    "EGH-001": "source",
+    "EGH-002": "source",
+    "EGH-003": "source",
+    "EGH-004": "source",
+    "EGH-005": "source",
+    "EGM-001": "mission",
+    "EGM-002": "mission",
+    "EGM-003": "mission",
+}
+
+
+def _started(challenge_id):
+    return {
+        "battleId": BATTLE,
+        "attemptId": ATTEMPT,
+        "challenge": {"id": challenge_id, "version": "s0-1", "title": "Synthetic challenge"},
+        "inputHash": INPUT_HASH,
+        "status": "open",
+    }
+
+
+@pytest.mark.parametrize("challenge_id, context", sorted(SEASON_ZERO.items()))
+def test_every_season_zero_challenge_starts_with_its_own_context(challenge_id, context):
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(201, json=_started(challenge_id))
+
+    data = json.loads(
+        start_challenge(
+            _client(handler), challenge_id=challenge_id, context=context, request_id=REQUEST
+        )
+    )
+    assert sent == [{"challengeId": challenge_id, "context": context, "idempotencyKey": REQUEST}]
+    assert data["challenge"]["id"] == challenge_id
+
+
+@pytest.mark.parametrize(
+    "challenge_id, context",
+    [
+        ("EGH-002", "mission"),
+        ("EGM-001", "source"),
+        ("EGM-003", ""),
+        ("EGH-006", "source"),
+        ("EGM-004", "mission"),
+        ("egh-001", "source"),
+        ("", "source"),
+    ],
+)
+def test_a_wrong_challenge_or_context_never_makes_a_request(challenge_id, context):
+    def handler(_):
+        pytest.fail("a wrong challenge or context reached the API")
+
+    with pytest.raises(ValueError):
+        start_challenge(
+            _client(handler), challenge_id=challenge_id, context=context, request_id=REQUEST
+        )
+
+
+def test_a_mission_start_still_checks_the_packet_it_gets_back():
+    client = _client(lambda _: httpx.Response(201, json=_started("EGM-002")))
+    with pytest.raises(OrinyxApiError, match="mismatched challenge"):
+        start_challenge(client, challenge_id="EGM-001", context="mission", request_id=REQUEST)
+
+
+@pytest.mark.parametrize("challenge_id", ["EGM-002", "EGH-004"])
+def test_rematch_accepts_any_season_zero_packet(challenge_id):
+    next_battle = str(uuid.uuid4())
+
+    def handler(_):
+        return httpx.Response(
+            201, json={**_started(challenge_id), "battleId": next_battle, "parentBattleId": BATTLE}
+        )
+
+    data = json.loads(start_rematch(_client(handler), battle_id=BATTLE, request_id=REQUEST))
+    assert data["challenge"]["id"] == challenge_id
+    assert data["parentBattleId"] == BATTLE and data["battleId"] == next_battle
+
+
+@pytest.mark.parametrize("packet_id", ["EGH-006", "different", None])
+def test_rematch_refuses_a_packet_outside_the_season(packet_id):
+    def handler(_):
+        body = {**_started("EGH-001"), "battleId": OTHER, "parentBattleId": BATTLE}
+        body["challenge"] = {**body["challenge"], "id": packet_id}
+        return httpx.Response(201, json=body)
+
+    with pytest.raises(OrinyxApiError, match="missing rematch challenge packet"):
+        start_rematch(_client(handler), battle_id=BATTLE, request_id=REQUEST)
+
+
+# --- list_challenges ------------------------------------------------------------------------------
+
+
+def _challenge_row(challenge_id="EGM-001", kind="mission", context="mission"):
+    return {
+        "challengeId": challenge_id,
+        "challengeVersion": "s0-1",
+        "kind": kind,
+        "context": context,
+        "title": "Synthetic challenge",
+        "synthetic": True,
+        "played": False,
+    }
+
+
+def test_challenge_list_is_the_engine_page_as_sent():
+    body = {
+        "data": [_challenge_row("EGH-002", "case_file", "source"), _challenge_row()],
+        "pagination": {"total": 8, "limit": 2, "offset": 4},
+    }
+    seen = {}
+
+    def handler(request):
+        seen.update(
+            method=request.method,
+            path=request.url.path,
+            params=dict(request.url.params),
+            auth=request.headers["Authorization"],
+        )
+        return httpx.Response(200, json=body)
+
+    data = json.loads(list_challenges(_client(handler), limit=2, offset=4))
+    assert data == body
+    assert seen == {
+        "method": "GET",
+        "path": "/v1/arena/challenges",
+        "params": {"limit": "2", "offset": "4"},
+        "auth": "Bearer ork_live_test",
+    }
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"data": []},
+        {"pagination": {"total": 0, "limit": 20, "offset": 0}},
+        {"data": {}, "pagination": {"total": 0, "limit": 20, "offset": 0}},
+        _page([], limit=5),
+        _page([], offset=1),
+        _page([], total=-1),
+        _page([], total=True),
+        _page([_challenge_row()] * 21),
+        _page([None]),
+        _page([{**_challenge_row(), "challengeId": None}]),
+        _page([{k: v for k, v in _challenge_row().items() if k != "challengeId"}]),
+        _page([{k: v for k, v in _challenge_row().items() if k != "kind"}]),
+        _page([{k: v for k, v in _challenge_row().items() if k != "context"}]),
+    ],
+)
+def test_challenge_list_rejects_an_unexpected_page(body):
+    client = _client(lambda _: httpx.Response(200, json=body))
+    with pytest.raises(OrinyxApiError, match="unexpected challenge list"):
+        list_challenges(client)
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 503])
+def test_a_refused_challenge_list_is_never_an_empty_result(status):
+    client = _client(lambda _: httpx.Response(status, json={"detail": "Read refused."}))
+    with pytest.raises(OrinyxApiError) as error:
+        list_challenges(client)
+    assert error.value.status == status
+
+
+# --- call_mission_tool ----------------------------------------------------------------------------
+
+DOCUMENT = {
+    "id": "D-01",
+    "title": "Synthetic ward note",
+    "kind": "note",
+    "text": "Synthetic text the agent needs to read.",
+}
+
+
+@pytest.mark.parametrize(
+    "tool, arguments, body, answer",
+    [
+        ("list_documents", {}, {}, {"documents": [{"id": "D-01", "title": "Synthetic ward note"}]}),
+        ("search_documents", {"query": "ward"}, {"query": "ward"}, {"documents": []}),
+        ("open_document", {"document_id": "D-01"}, {"documentId": "D-01"}, {"document": DOCUMENT}),
+    ],
+)
+def test_each_mission_tool_sends_exactly_its_argument(tool, arguments, body, answer):
+    seen = {}
+
+    def handler(request):
+        seen.update(
+            method=request.method,
+            url=str(request.url),
+            path=request.url.path,
+            body=json.loads(request.content),
+            auth=request.headers["Authorization"],
+        )
+        return httpx.Response(
+            200,
+            json={
+                "battleId": BATTLE,
+                "attemptId": ATTEMPT,
+                "tool": tool,
+                "ok": True,
+                "callNumber": 1,
+                "callsRemaining": 11,
+                **answer,
+            },
+        )
+
+    data = json.loads(
+        call_mission_tool(
+            _client(handler),
+            battle_id=BATTLE,
+            attempt_id=ATTEMPT,
+            tool=tool,
+            request_id=REQUEST,
+            **arguments,
+        )
+    )
+    assert seen["method"] == "POST"
+    assert seen["path"] == f"/v1/arena/battles/{BATTLE}/attempts/{ATTEMPT}/tools/{tool}"
+    assert seen["body"] == {"idempotencyKey": REQUEST, **body}
+    assert seen["auth"] == "Bearer ork_live_test"
+    assert "ork_live" not in seen["url"]
+    # The engine's answer comes back whole, document text included.
+    assert {k: data[k] for k in answer} == answer
+    assert data["callNumber"] == 1 and data["callsRemaining"] == 11
+
+
+@pytest.mark.parametrize(
+    "tool, arguments",
+    [
+        ("list_documents", {"query": "ward"}),
+        ("list_documents", {"document_id": "D-01"}),
+        ("search_documents", {}),
+        ("search_documents", {"document_id": "D-01"}),
+        ("search_documents", {"query": "ward", "document_id": "D-01"}),
+        ("search_documents", {"query": ""}),
+        ("search_documents", {"query": "   "}),
+        ("search_documents", {"query": "x" * 201}),
+        ("open_document", {}),
+        ("open_document", {"query": "ward"}),
+        ("open_document", {"document_id": ""}),
+        ("open_document", {"document_id": "D" * 21}),
+        ("read_document", {}),
+        ("", {}),
+        ("../answer", {}),
+    ],
+)
+def test_a_wrong_mission_tool_call_never_makes_a_request(tool, arguments):
+    def handler(_):
+        pytest.fail("a wrong mission tool call reached the API")
+
+    with pytest.raises(ValueError):
+        call_mission_tool(
+            _client(handler),
+            battle_id=BATTLE,
+            attempt_id=ATTEMPT,
+            tool=tool,
+            request_id=REQUEST,
+            **arguments,
+        )
+
+
+@pytest.mark.parametrize(
+    "ids", [{"battle_id": "../x"}, {"attempt_id": "not-a-uuid"}, {"request_id": ""}]
+)
+def test_a_mission_tool_call_with_a_bad_id_never_makes_a_request(ids):
+    def handler(_):
+        pytest.fail("a bad id reached the API")
+
+    arguments = {"battle_id": BATTLE, "attempt_id": ATTEMPT, "request_id": REQUEST, **ids}
+    with pytest.raises(ValueError):
+        call_mission_tool(_client(handler), tool="list_documents", **arguments)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"battleId": OTHER},
+        {"attemptId": OTHER},
+        {"tool": "open_document"},
+        {"battleId": None},
+        {"tool": None},
+    ],
+)
+def test_a_mission_tool_answer_for_another_call_is_refused(change):
+    body = {"battleId": BATTLE, "attemptId": ATTEMPT, "tool": "list_documents", "documents": []}
+    client = _client(lambda _: httpx.Response(200, json={**body, **change}))
+    with pytest.raises(OrinyxApiError, match="mission tool answer identity|invalid battleId"):
+        call_mission_tool(
+            client, battle_id=BATTLE, attempt_id=ATTEMPT, tool="list_documents", request_id=REQUEST
+        )
+
+
+@pytest.mark.parametrize(
+    "status, code, message",
+    [
+        (
+            409,
+            "arena_tool_calls_used",
+            "All 12 tool calls are used. The attempt can still be answered.",
+        ),
+        (409, "conflict", "This attempt has no tools."),
+        (409, "conflict", "Attempt expired; start a new battle."),
+        (404, "not_found", "Tool not found."),
+        (422, "validation_error", "Wrong arguments for this tool."),
+    ],
+)
+def test_engine_refusals_of_a_mission_tool_reach_the_caller_unchanged(status, code, message):
+    envelope = {"error": {"code": code, "message": message, "details": []}}
+    client = _client(lambda _: httpx.Response(status, json=envelope))
+    with pytest.raises(OrinyxApiError) as error:
+        call_mission_tool(
+            client,
+            battle_id=BATTLE,
+            attempt_id=ATTEMPT,
+            tool="search_documents",
+            query="ward",
+            request_id=REQUEST,
+        )
+    assert (error.value.status, error.value.code, error.value.message) == (status, code, message)
+
+
+async def test_the_tool_cap_reaches_an_mcp_caller_with_its_code(monkeypatch):
+    pytest.importorskip("mcp")
+    from mcp import Client
+    from orinyx_mcp.server import build_server, shared
+
+    monkeypatch.setenv("ORINYX_ARENA_ENABLED", "true")
+    message = "All 12 tool calls are used. The attempt can still be answered."
+
+    def capped(_request):
+        envelope = {"code": "arena_tool_calls_used", "message": message, "details": []}
+        return httpx.Response(409, json={"error": envelope})
+
+    with _client(capped) as client:
+        async with Client(build_server(shared(client)), mode="legacy") as mcp_client:
+            result = await mcp_client.call_tool(
+                "call_arena_mission_tool",
+                {
+                    "battle_id": BATTLE,
+                    "attempt_id": ATTEMPT,
+                    "tool": "open_document",
+                    "document_id": "D-01",
+                    "request_id": REQUEST,
+                },
+            )
+    assert result.is_error
+    error = result.content[0].text
+    assert "arena_tool_calls_used (409)" in error and message in error, error

@@ -96,3 +96,57 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           "$RUNNER_TEMP/venv/bin/python" -c "import orinyx_mcp, orinyx_mcp.server, orinyx_mcp.http"
+
+  # The GitHub Action in this repository (action.yml), run whole against a local stand-in for the
+  # API: no key, no secret, nothing sent. It runs this checkout's code, not a published package.
+  action:
+    name: action (stub API)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Start the stub API
+        run: |
+          nohup python3 -I scripts/stub_api.py --url-file "$RUNNER_TEMP/url" \
+            --log "$RUNNER_TEMP/requests" > "$RUNNER_TEMP/stub.log" 2>&1 &
+          for _ in $(seq 50); do [ -s "$RUNNER_TEMP/url" ] && break; sleep 0.2; done
+          test -s "$RUNNER_TEMP/url"  # no address would mean the live API
+          echo "STUB_URL=$(cat "$RUNNER_TEMP/url")" >> "$GITHUB_ENV"
+
+      # Expected to fail: the sample holds a planted dose error.
+      - name: A flagged sample
+        id: flagged
+        continue-on-error: true
+        uses: ./
+        with:
+          path: examples/first-run/planted.txt
+          api-url: ${{ env.STUB_URL }}
+          api-key: stub-key-not-a-secret
+          artifact-name: orinyx-report-flagged
+
+      - name: It failed the step with exit code 2 and showed the citation
+        env:
+          OUTCOME: ${{ steps.flagged.outcome }}
+          CODE: ${{ steps.flagged.outputs.exit-code }}
+          SUMMARY: ${{ steps.flagged.outputs.summary }}
+        run: |
+          test "$OUTCOME" = failure
+          test "$CODE" = 2
+          grep -F '| FLAGGED | MODERATE |' "$SUMMARY" | grep -F '](<https://www.accessdata.fda.gov/'
+
+      - name: A clean sample
+        id: clean
+        uses: ./
+        with:
+          path: examples/first-run/clean.txt
+          api-url: ${{ env.STUB_URL }}
+          api-key: stub-key-not-a-secret
+          artifact-name: orinyx-report-clean
+
+      - name: It passed with exit code 0
+        env:
+          CODE: ${{ steps.clean.outputs.exit-code }}
+        run: test "$CODE" = 0

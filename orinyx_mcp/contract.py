@@ -2,9 +2,10 @@
 
 Two lists belong to the engine and are copied here so the client can work without asking:
 the label sections a reader may request (`client.LABEL_SECTIONS`) and the identifier
-screen `orinyx observe` runs before anything is sent (`screen.SCREEN_PATTERNS`). The API
-is the source of truth for both. Each copy carries a version, the sha256 of its canonical
-JSON (`digest`), and this module compares it with what the API publishes:
+screen `orinyx observe` and `orinyx verify` run before anything is sent
+(`screen.SCREEN_PATTERNS`). The API is the source of truth for both. Each copy carries a
+version, the sha256 of its canonical JSON (`digest`), and this module compares it with what the
+API publishes:
 
 - `GET /v1/labels/sections` -> {"sections": [...]} or {"sha256": "..."}
 - `GET /v1/screen/patterns` -> {"patterns": [{"name", "pattern", "flags"}, ...]} or

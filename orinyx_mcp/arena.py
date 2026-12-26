@@ -18,8 +18,24 @@ from pydantic import Field
 from orinyx_mcp.client import OrinyxApiError, OrinyxClient
 from orinyx_mcp.config import ConfigError, split_config_url
 
-CHALLENGES = frozenset({"EGH-001"})
-CONTEXTS = frozenset({"source"})
+# Season Zero, as the engine serves it: each challenge id and the one context it is played in.
+# Case files are answered from their packet; missions need tool calls before the answer.
+CHALLENGE_CONTEXTS = {
+    "EGH-001": "source",
+    "EGH-002": "source",
+    "EGH-003": "source",
+    "EGH-004": "source",
+    "EGH-005": "source",
+    "EGM-001": "mission",
+    "EGM-002": "mission",
+    "EGM-003": "mission",
+}
+# The one argument each mission tool takes, with the engine's own length limits.
+MISSION_TOOLS = {
+    "list_documents": None,
+    "search_documents": ("query", "query", 200),
+    "open_document": ("document_id", "documentId", 20),
+}
 _MAX_ANSWER = 16_000
 # The engine's names for the challenge's and the answer's own text. The list and the events
 # never carry them; `get_arena_battle` is the read that returns the challenge.
@@ -80,10 +96,12 @@ def start_challenge(
     request_id: str,
     spectator_origin: str = "",
 ) -> str:
-    if challenge_id not in CHALLENGES:
-        raise ValueError("challenge_id must be EGH-001 for this prototype adapter")
-    if context not in CONTEXTS:
-        raise ValueError("context must be source for EGH-001")
+    if challenge_id not in CHALLENGE_CONTEXTS:
+        raise ValueError(
+            "challenge_id must be a Season Zero challenge: EGH-001 to EGH-005 or EGM-001 to EGM-003"
+        )
+    if context != CHALLENGE_CONTEXTS[challenge_id]:
+        raise ValueError(f"context must be {CHALLENGE_CONTEXTS[challenge_id]} for {challenge_id}")
     request_id = _uuid(request_id, "request_id")
     origin = _spectator_origin(spectator_origin) if spectator_origin else None
     data = _object(
@@ -172,7 +190,7 @@ def start_rematch(
     packet = data.get("challenge")
     if (
         not isinstance(packet, dict)
-        or packet.get("id") != "EGH-001"
+        or packet.get("id") not in CHALLENGE_CONTEXTS
         or not isinstance(packet.get("version"), str)
         or not packet["version"]
     ):
@@ -262,6 +280,75 @@ def list_battles(client: OrinyxClient, *, limit: int = 20, offset: int = 0) -> s
     return _encoded(data)
 
 
+def list_challenges(client: OrinyxClient, *, limit: int = 20, offset: int = 0) -> str:
+    data = _object(client, "GET", "/v1/arena/challenges", params={"limit": limit, "offset": offset})
+    challenges, page = data.get("data"), data.get("pagination")
+    if (
+        not isinstance(challenges, list)
+        or not isinstance(page, dict)
+        or (page.get("limit"), page.get("offset")) != (limit, offset)
+        or not client._is_int(page.get("total"))
+        or page["total"] < 0
+        or len(challenges) > limit
+    ):
+        raise OrinyxApiError(200, "invalid_response", "unexpected challenge list page")
+    for row in challenges:
+        if not isinstance(row, dict) or not all(
+            isinstance(row.get(key), str) and row[key] for key in ("challengeId", "kind", "context")
+        ):
+            raise OrinyxApiError(200, "invalid_response", "unexpected challenge list entry")
+    _without_text(data)
+    return _encoded(data)
+
+
+def call_mission_tool(
+    client: OrinyxClient,
+    *,
+    battle_id: str,
+    attempt_id: str,
+    tool: str,
+    request_id: str,
+    query: str | None = None,
+    document_id: str | None = None,
+) -> str:
+    """One mission tool call, recorded by the engine. The answer, document text included, is
+    returned as the engine sent it: the agent needs that text to work the mission."""
+    battle_id = _uuid(battle_id, "battle_id")
+    attempt_id = _uuid(attempt_id, "attempt_id")
+    request_id = _uuid(request_id, "request_id")
+    if tool not in MISSION_TOOLS:
+        raise ValueError("tool must be list_documents, search_documents or open_document")
+    given = {
+        name: value
+        for name, value in (("query", query), ("document_id", document_id))
+        if value is not None
+    }
+    wanted = MISSION_TOOLS[tool]
+    if wanted is None:
+        if given:
+            raise ValueError("list_documents takes no query or document_id")
+        body = {"idempotencyKey": request_id}
+    else:
+        name, key, limit = wanted
+        value = given.pop(name, None)
+        if given or not isinstance(value, str) or not value.strip() or len(value) > limit:
+            raise ValueError(f"{tool} takes only {name}, 1 to {limit} characters")
+        body = {"idempotencyKey": request_id, key: value}
+    data = _object(
+        client,
+        "POST",
+        f"/v1/arena/battles/{battle_id}/attempts/{attempt_id}/tools/{tool}",
+        json=body,
+    )
+    if (
+        _identity(data, "battleId") != battle_id
+        or _identity(data, "attemptId") != attempt_id
+        or data.get("tool") != tool
+    ):
+        raise OrinyxApiError(200, "invalid_response", "mission tool answer identity mismatch")
+    return _encoded(data)
+
+
 def get_report(client: OrinyxClient, *, battle_id: str) -> str:
     battle_id = _uuid(battle_id, "battle_id")
     data = _object(client, "GET", f"/v1/arena/battles/{battle_id}/report")
@@ -270,19 +357,34 @@ def get_report(client: OrinyxClient, *, battle_id: str) -> str:
     return _encoded(data)
 
 
+def watch_battle(client: OrinyxClient, *, battle_id: str | None = None) -> str:
+    """What the window opens on: one battle's status without its challenge text, or the list."""
+    if battle_id is None:
+        return list_battles(client)
+    battle = json.loads(get_battle(client, battle_id=battle_id))
+    shown = ("battleId", "status", "domain", "clinicalVerdict")
+    return _encoded({name: battle[name] for name in shown if name in battle})
+
+
 def register_arena_tools(
     server: Any, client_for: Callable[[], OrinyxClient], spectator_origin: str = ""
 ) -> None:
     """Register only after deployment explicitly enables the Arena endpoint contract."""
     if spectator_origin:
         _spectator_origin(spectator_origin)
+    from mcp.types import CallToolResult
+
+    from orinyx_mcp.arena_window import WINDOW_META, in_window
     from orinyx_mcp.server import _calling
 
     @server.tool()
     def start_arena_challenge(challenge_id: str, context: str, request_id: str) -> str:
-        """Start a synthetic Arena challenge for this MCP host's active agent. Provide a
-        stable UUID request_id and reuse it on retries. Returns the challenge and a browser
-        spectator URL when configured. This prototype allows only EGH-001 with source context."""
+        """Start a synthetic Season Zero Arena challenge for this MCP host's active agent.
+        Case files EGH-001, EGH-002, EGH-003, EGH-004 and EGH-005 take context "source";
+        missions EGM-001, EGM-002 and EGM-003 take context "mission". A mission's documents
+        are read with call_arena_mission_tool before the answer goes to submit_arena_answer.
+        Provide a stable UUID request_id and reuse it on retries. Returns the challenge and a
+        browser spectator URL when configured. list_arena_challenges lists the season."""
         with _calling(client_for) as client:
             return start_challenge(
                 client,
@@ -345,7 +447,54 @@ def register_arena_tools(
             return list_battles(client, limit=limit, offset=offset)
 
     @server.tool()
+    def list_arena_challenges(
+        limit: Annotated[int, Field(ge=1, le=100)] = 20,
+        offset: Annotated[int, Field(ge=0, le=1_000_000)] = 0,
+    ) -> str:
+        """List the Season Zero Arena challenges, a page at a time: each one's id, kind (case
+        file or mission), the context to start it with, its title, and whether your account
+        has played it. Carries no challenge text."""
+        with _calling(client_for) as client:
+            return list_challenges(client, limit=limit, offset=offset)
+
+    @server.tool()
+    def call_arena_mission_tool(
+        battle_id: str,
+        attempt_id: str,
+        tool: str,
+        request_id: str,
+        query: str | None = None,
+        document_id: str | None = None,
+    ) -> str:
+        """Call one tool on an open mission attempt, before submit_arena_answer. tool is
+        list_documents (no argument), search_documents (query, 1 to 200 characters) or
+        open_document (document_id, 1 to 20 characters). The documents are synthetic mission
+        documents only. Provide a stable UUID request_id and reuse it on a retry. The engine
+        records every call and caps how many an attempt may make; a capped attempt can still
+        be answered. The answer is the engine's tool output, not a verdict."""
+        with _calling(client_for) as client:
+            return call_mission_tool(
+                client,
+                battle_id=battle_id,
+                attempt_id=attempt_id,
+                tool=tool,
+                request_id=request_id,
+                query=query,
+                document_id=document_id,
+            )
+
+    @server.tool()
     def get_arena_report(battle_id: str) -> str:
         """Read the engine's authoritative Arena report after evaluation."""
         with _calling(client_for) as client:
             return get_report(client, battle_id=battle_id)
+
+    @server.tool(meta=WINDOW_META)
+    def watch_arena_battle(battle_id: str | None = None) -> Annotated[CallToolResult, str]:
+        """Open a watch-only window on a synthetic Arena battle your account can access, or on
+        your list of battles when no battle_id is given. Call it once per battle: the window
+        keeps itself up to date. It never starts, answers or changes a battle. The text result
+        carries no challenge or answer text; where no window opens, follow the battle with
+        get_arena_battle_events."""
+        with _calling(client_for) as client:
+            return in_window(watch_battle(client, battle_id=battle_id))

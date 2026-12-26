@@ -3,7 +3,50 @@
 All notable changes to this project are recorded here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.1.11] - 2026-12-23
+
+### Added
+
+- A GitHub Action, `uses: lexthirteen-ai/orinyx-mcp@v0.1.11`, for existing key holders. It runs
+  `orinyx observe` or `orinyx verify` in a workflow, writes a summary with the count of each
+  verdict and every flagged row with its citation, uploads the JSON report, and exits with the
+  command's own code, or 1 when the check did not fully happen. See the
+  [CI recipe](docs/QUICKSTART.md#ci-recipe).
+
+### Changed
+
+- `orinyx verify` now runs the identifier screen that `orinyx observe` already ran: a claim that
+  looks like it holds a patient identifier refuses the whole file before anything is sent, and
+  exits 1. Until now the claims were sent and the API refused them. The message names the claim
+  number and the pattern, never the text. Every field of a claim is read, also one the API would
+  ignore, because it is sent too.
+- Both commands also screen the tool name and version, and `orinyx observe` reads each order with
+  its control characters dropped and its white space collapsed, as well as written.
+
+## [0.1.10] - 2026-12-18
+
+### Added
+
+- An Arena tool, `watch_arena_battle`, opens a watch-only window on one of your battles, or on
+  your list of battles, in a chat app that supports MCP Apps. The window only reads, never starts,
+  answers or changes a battle, and keeps challenge text hidden until you press "Show challenge".
+  Where no window opens, the tool answers in text. Like the other Arena tools, it is off unless
+  `ORINYX_ARENA_ENABLED=true`. See
+  [Watch a battle in the chat](docs/arena-integration.md#watch-a-battle-in-the-chat).
+
+## [0.1.9] - 2026-12-18
+
+### Added
+
+- The Arena tools can start every Season Zero challenge: the case files EGH-001 to EGH-005 with
+  context `source`, and the missions EGM-001 to EGM-003 with context `mission`. A rematch works for
+  any of them.
+- Two Arena tools: `list_arena_challenges` lists the Season Zero challenges and whether your
+  account has played each one, and `call_arena_mission_tool` lists, searches and opens a mission's
+  synthetic documents before you answer it. Like the other Arena tools, they are off unless
+  `ORINYX_ARENA_ENABLED=true`.
+
+## [0.1.8] - 2026-12-15
 
 ### Added
 
@@ -269,7 +312,11 @@ drug, and combination products. Most show up as a NOT VERIFIED row, a refused or
 total that was not checked, so a missing flag is never evidence that an order is safe. See
 [Known limits](docs/RELEASE_NOTES_2026-11-02.md#known-limits).
 
-[Unreleased]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.11...HEAD
+[0.1.11]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.10...v0.1.11
+[0.1.10]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.9...v0.1.10
+[0.1.9]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.8...v0.1.9
+[0.1.8]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.4...v0.1.5
