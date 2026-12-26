@@ -3,7 +3,8 @@ an earlier report. It compares two outputs of the API and judges neither.
 
 A claim is known by its text, with runs of white space read as one space, and its claim type. A
 reworded order is therefore a new claim and a missing one, and is counted as that. Claims that
-share both are told apart by the drug their row names, where both reports name it."""
+share both are told apart by the drug their row names, where both reports name it. A claim left
+over on each side is compared under two drug names, and that match is reported as uncertain."""
 
 from collections import Counter
 from collections.abc import Iterable, Mapping
@@ -29,6 +30,7 @@ class Change:
     drug: str  # only when other claims share the text and the type
     before: str
     now: str
+    drugs: tuple[str, str] | None = None  # (before, now), when matched under different names
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,7 @@ class Comparison:
     only_now: int
     only_before: int
     unclear: int  # share text and type, and which one changed cannot be told
+    renamed: int  # matched under different drug names, so perhaps not the same claim
     versions: list[tuple[str, str, str]]  # (name, before, now), changed ones only
     unrecorded: list[str]  # not in both reports, so a change in them cannot be seen
 
@@ -94,18 +97,21 @@ def _claims(runs: Iterable[Mapping]) -> dict[tuple[str, str], dict[str, list[str
 
 def _pairs(
     old: dict[str, list[str]], new: dict[str, list[str]]
-) -> list[tuple[str, list[str], list[str]]]:
-    """(drug to show, verdicts before, verdicts now) for the claims of one text and type. The
-    drugs that both reports name are compared each on their own. The rest are compared together:
-    the API can name one drug in another way after an update, and that must not hide a change."""
+) -> list[tuple[str, tuple[list[str], list[str]] | None, list[str], list[str]]]:
+    """(drug to show, drugs matched under different names, verdicts before, verdicts now) for the
+    claims of one text and type. The drugs that both reports name are compared each on their own.
+    The rest are compared together: the API can name one drug in another way after an update, and
+    that must not hide a change. It can also be one claim removed and another added."""
     named = sorted(old.keys() & new.keys())
-    pairs = [(drug, old[drug], new[drug]) for drug in named]
+    pairs = [(drug, None, old[drug], new[drug]) for drug in named]
     rest = [[d for d in sorted(side) if d not in named] for side in (old, new)]
     if any(rest):
         verdicts = [
             [v for d in ds for v in side[d]] for ds, side in zip(rest, (old, new), strict=True)
         ]
-        pairs.append((rest[1][0] if len(rest[1]) == 1 else "", *verdicts))
+        before, now = ([d for d in side if d] for side in rest)  # a missing name differs from none
+        renamed = (before, now) if before and now else None
+        pairs.append((rest[1][0] if len(rest[1]) == 1 else "", renamed, *verdicts))
     return pairs if len(pairs) > 1 else [("", *pair[1:]) for pair in pairs]
 
 
@@ -127,17 +133,21 @@ def _shown(values: set[str], complete: bool) -> str:
 
 
 def compare(before: list[dict], now: list[dict]) -> Comparison:
-    old, new, names = _claims(before), _claims(now), _names(now)
-    changes, same, only_now, only_before, unclear = [], 0, 0, 0, 0
+    old, new, names = _claims(before), _claims(now), _names(before) | _names(now)
+    changes, same, only_now, only_before, unclear, renamed = [], 0, 0, 0, 0, 0
     for key in old.keys() | new.keys():
-        for drug, was, became in _pairs(old.get(key, {}), new.get(key, {})):
+        for drug, differ, was, became in _pairs(old.get(key, {}), new.get(key, {})):
             a, b = Counter(was), Counter(became)
             same += (a & b).total()
             unclear += _unclear(was, became)
+            drugs = None
+            if differ:
+                renamed += min(len(was), len(became))
+                drugs = tuple(", ".join(names[d] for d in side) for side in differ)
             left = sorted((a - b).elements(), key=_ORDER.index)
             right = sorted((b - a).elements(), key=_ORDER.index)
             changed = [
-                Change(*key, names.get(drug, drug), *pair)
+                Change(*key, names.get(drug, drug), *pair, drugs)
                 for pair in zip(left, right, strict=False)
             ]
             changes += changed
@@ -151,6 +161,7 @@ def compare(before: list[dict], now: list[dict]) -> Comparison:
         only_now=only_now,
         only_before=only_before,
         unclear=unclear,
+        renamed=renamed,
         versions=[
             (name, _shown(*was), _shown(*became))
             for name, was, became in versions

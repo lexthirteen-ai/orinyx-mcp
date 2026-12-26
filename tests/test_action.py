@@ -802,6 +802,27 @@ def test_a_shorter_summary_also_shortens_the_changes(monkeypatch):
     assert len(text.encode()) <= 2_500 and "more changed claims not shown here." in text
 
 
+def test_a_change_under_another_drug_names_both_and_says_it_may_not_be_one():
+    def runs(drug, verdict):
+        row = {"rawText": "a", "claimType": "route", "drug": drug, "verdict": verdict}
+        return [{"verdicts": [row]}]
+
+    result = run.baseline.compare(runs("B", "contradicted"), runs("C", "supported"))
+    text = re.sub(r"\\(.)", r"\1", "\n".join(run.baseline_lines(result, 100)))
+    assert "| a (drug: B in the baseline, C now) |" in text
+    assert (
+        "Matched under different drug names: 1. Each can be one drug written another way, or one "
+        "claim removed and another added." in text
+    )
+    result = run.baseline.compare(runs("", "contradicted"), runs("C", "supported"))
+    assert "different drug names" not in "\n".join(run.baseline_lines(result, 100))
+    result = run.baseline.compare(runs(HOSTILE, "contradicted"), runs("C", "supported"))
+    bare = re.sub(r"\\.", "", "\n".join(run.baseline_lines(result, 100)))
+    assert not re.search(r"[<\[`@]|https:|www\.|\n::", bare)
+    result = run.baseline.compare(runs("B", "contradicted"), runs("b", "supported"))
+    assert "different drug names" not in "\n".join(run.baseline_lines(result, 100))
+
+
 def test_a_verify_report_is_a_baseline_too(step):
     claims = [{"rawText": CLEAN, "drug": "warfarin", "claimType": "dose_range"}]
     (step.checkout / "claims.json").write_text(json.dumps(claims))

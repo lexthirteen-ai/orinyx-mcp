@@ -379,6 +379,14 @@ def policy_lines(word: str, code: int, checks: list[policy.Check], sha256: str) 
     ]
 
 
+def _changed_claim(change: baseline.Change) -> str:
+    """The claim, with what is needed to tell which one it is."""
+    if change.drugs:
+        before, now = change.drugs
+        return f"{change.text} (drug: {before} in the baseline, {now} now)"
+    return f"{change.text} ({change.drug})" if change.drug else change.text
+
+
 def baseline_lines(result: baseline.Comparison | None, limit: int) -> list[str]:
     """The changes since the baseline; None when the check did not complete."""
     lines = ["### Changes since the baseline", ""]
@@ -396,7 +404,7 @@ def baseline_lines(result: baseline.Comparison | None, limit: int) -> list[str]:
     if result.changes:
         rows = [
             [
-                plain(f"{c.text} ({c.drug})" if c.drug else c.text),
+                plain(_changed_claim(c)),
                 plain(_part({"claimType": c.claim_type})),
                 c.before,
                 c.now,
@@ -413,6 +421,12 @@ def baseline_lines(result: baseline.Comparison | None, limit: int) -> list[str]:
         f"{result.only_before}. A reworded order counts as one in each, not as a change.",
         "",
     ]
+    if result.renamed:
+        lines += [
+            f"Matched under different drug names: {result.renamed}. Each can be one drug written "
+            "another way, or one claim removed and another added.",
+            "",
+        ]
     if result.unclear:
         lines += [
             f"{result.unclear} claims share their text and part with a claim of another "

@@ -127,6 +127,33 @@ def test_a_drug_is_shown_as_the_api_wrote_it():
     assert [c.drug for c in baseline.compare([before], [now]).changes] == ["W"]
 
 
+@pytest.mark.parametrize("now", ["supported", "contradicted"])
+def test_a_claim_matched_under_another_drug_is_said_to_be_uncertain(now):
+    """One drug's claim removed and another's added looks the same as one drug written another
+    way. The two are compared, so that no change is hidden, and the match is not stated as fact."""
+    before = _run(_row("a", "supported", drug="M"), _row("a", "contradicted", drug="B"))
+    after = _run(_row("a", "supported", drug="M"), _row("a", now, drug="C"))
+    result = baseline.compare([before], [after])
+    assert result.renamed == 1
+    assert [c.drugs for c in result.changes] == ([("B", "C")] if now == "supported" else [])
+
+
+def test_the_same_drug_in_another_case_is_not_uncertain():
+    before = _run(_row("a", "supported", drug="W"), _row("b", "supported"))
+    now = _run(_row("a", "contradicted", drug="w"), _row("b", "contradicted"))
+    result = baseline.compare([before], [now])
+    assert result.renamed == 0 and [c.drugs for c in result.changes] == [None, None]
+
+
+def test_only_matched_claims_are_counted_as_uncertain():
+    before = _run(_row("a", "supported", drug="x"), _row("a", "supported", drug="y"))
+    now = _run(_row("a", "contradicted", drug="z"))
+    result = baseline.compare([before], [now])
+    assert (result.renamed, result.only_before) == (1, 1)
+    assert [c.drugs for c in result.changes] == [("x, y", "z")]
+    assert baseline.compare([before], [_run(_row("b", "supported", drug="z"))]).renamed == 0
+
+
 def test_several_renamed_drugs_are_compared_together_worst_first():
     before = _run(_row("a", "supported", drug="m"), _row("a", "supported", drug="n"))
     now = _run(_row("a", "contradicted", drug="x"), _row("a", "supported", drug="y"))

@@ -477,7 +477,9 @@ changed since. Download `orinyx-report.json` from a run you accept, commit it as
   summary says that too.
 - **What counts as the same claim.** The same text, apart from spacing, and the same kind of claim.
   Where one text names more than one drug, the drug too. If it still cannot tell which claim
-  changed, the summary says how many it could be.
+  changed, the summary says how many it could be. If the two reports name a claim's drug
+  differently, the summary shows both names, because it can be one drug written another way, or
+  one claim removed and another added.
   A reworded order is counted as one claim only in this run and one only in the baseline.
 - **Review it like code.** A pull request can change this file too, and so what the summary lists as
   changed. A flagged row still fails the step.
