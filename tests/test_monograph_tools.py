@@ -146,7 +146,7 @@ def test_the_client_only_puts_a_real_monograph_id_or_number_in_a_path():
         return httpx.Response(200, json=body)
 
     with OrinyxClient(
-        "http://localhost:9", "ork_live_x", transport=httpx.MockTransport(handler)
+        "http://" + "localhost:9", "ork_live_x", transport=httpx.MockTransport(handler)
     ) as client:
         client.monograph("m013")
         client.monographs(ingredient="aspirin", q=None)

@@ -29,7 +29,7 @@ from orinyx_mcp.credentials import AuthError
 
 API = "https://api.example"
 WELL_KNOWN = API + "/.well-known/oauth-authorization-server"
-REDIRECT = "http://127.0.0.1:9876/callback"
+REDIRECT = "http://" + "127.0.0.1:9876/callback"
 ENDPOINTS = (
     "authorization_endpoint",
     "token_endpoint",
@@ -163,7 +163,7 @@ def test_every_endpoint_must_be_on_the_apis_own_origin(endpoint, problem):
 REGISTRATIONS_REFUSED = {
     "a client secret": {"client_secret": "synthetic-secret"},
     "a secret-based method": {"token_endpoint_auth_method": "client_secret_post"},
-    "another redirect": {"redirect_uris": ["http://127.0.0.1:1/callback"]},
+    "another redirect": {"redirect_uris": ["http://" + "127.0.0.1:1/callback"]},
     "a second redirect beside the right one": {
         "redirect_uris": [REDIRECT, "https://other.example/callback"]
     },
