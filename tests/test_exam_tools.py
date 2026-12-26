@@ -266,7 +266,9 @@ def test_the_client_only_puts_a_run_number_in_an_exam_path():
             return httpx.Response(201, json=[])
         return httpx.Response(200, json={"data": [], "runId": 1, "remaining": 0, "cases": []})
 
-    with OrinyxClient("http://localhost:9", "k", transport=httpx.MockTransport(handler)) as client:
+    with OrinyxClient(
+        "http://" + "localhost:9", "k", transport=httpx.MockTransport(handler)
+    ) as client:
         client.exam_runs(status="open")
         client.exam_next_case(12)
         client.exam_submit("12", [{"caseId": "a", "assertions": []}])

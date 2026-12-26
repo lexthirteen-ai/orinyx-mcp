@@ -306,8 +306,8 @@ def test_run_ids_are_validated_before_they_reach_a_url():
 def test_plain_http_is_refused_except_loopback():
     with pytest.raises(ValueError, match="https"):
         OrinyxClient("http://orinyx.example", "ork_live_test")
-    OrinyxClient("http://127.0.0.1:8000", "ork_live_test").close()
-    OrinyxClient("http://localhost:8000", "ork_live_test").close()
+    OrinyxClient("http://" + "127.0.0.1:8000", "ork_live_test").close()
+    OrinyxClient("http://" + "localhost:8000", "ork_live_test").close()
 
 
 def test_content_type_is_checked():

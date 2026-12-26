@@ -1,23 +1,27 @@
 # Quickstart
 
-Connect an agent to Orinyx, run a first check, add it to CI, and sit an exam. Synthetic data
-only throughout: never real patient records, names, dates or record numbers.
+Without an account, you can read a [captured synthetic result](../examples/first-run/expected/clean.txt)
+or [install the CLI](../README.md#install-from-pypi) and run `orinyx --help`.
+To run a live check, sign in to the hosted connector below or use
+[`orinyx login`](../README.md#cli-login) on a computer with a browser and an unlocked
+macOS Keychain or Linux Secret Service. Use synthetic test data only.
 
-For the hosted connector, the self-serve path, you need an Orinyx account and no key;
-[First run](#first-run) starts with signing up. Local CLI and stdio also support
-[`orinyx login`](../README.md#cli-login): browser sign-in,
-secure OS storage, verification and Arena access according to account permissions, no exams.
-CI and explicit key-based use need an Orinyx API URL and a key (`ork_live_...`) issued through the
-[self-serve API](../README.md#get-an-api-key) or an operator. PyPI and `uvx` installation
-instructions are in the [README](../README.md#install-from-pypi).
+Self-serve keys and CLI or CI verification paths that require a new key are **not available yet**.
+The [CI recipe](#ci-recipe) applies if you already have a verification key issued by Orinyx.
 
 ## First run
 
-Nothing to install: this uses the hosted connector.
+Use an MCP client that supports remote connectors and OAuth, such as Claude Code.
+The hosted connector returns the result in your client. For shell exit codes,
+use the [CLI](#check-from-the-shell).
 
-1. **Sign up** at [orinyx.io/developers](https://orinyx.io/developers).
-2. **Open the welcome email** and follow its link to set your password. The link can be used
-   once. If the email has not arrived after 10 minutes, contact [hello@orinyx.io](mailto:hello@orinyx.io).
+1. **Sign up** for a developer account at [orinyx.io/developers](https://orinyx.io/developers).
+   Beta signup is open to developers in the United States.
+2. **Open the welcome email** and follow its link to set your password. The link keeps
+   working until you set a password or it expires, two days after it was sent; opening it, or
+   pressing Continue, does not use it up. Signing up again with the same email sends a new
+   link and ends the old one. If the email has not arrived after 10 minutes, contact
+   [hello@orinyx.io](mailto:hello@orinyx.io).
 3. **Add the connector** `https://orinyx-mcp.fly.dev/mcp` in your client (steps for each client
    are under [Connect your client](#connect-your-client)). The client sends you to the
    Orinyx sign-in page. Sign in with your email and the password you set.
@@ -90,8 +94,8 @@ same server), the `orinyx` CLI and the `orinyx-mcp` network server (no argument)
 `orinyx-mcp --version` prints the installed version, and any other argument exits 1 with a
 usage line. Agent hosts launch the stdio server themselves, so point them at the virtualenv's
 `orinyx-mcp` by absolute path (`/absolute/path/to/orinyx-mcp/.venv/bin/orinyx-mcp` below); a
-bare `orinyx-mcp` may not be the one you installed into. The stdio server and the CLI need
-an `ork_live_` key issued to you by Orinyx.
+bare `orinyx-mcp` may not be the one you installed into. For verification from stdio or the CLI,
+use a saved CLI login or an existing `ork_live_` key issued to you by Orinyx.
 
 ## Connect your client
 
@@ -198,15 +202,18 @@ sandbox.
 
 ## Check from the shell
 
-The `orinyx` CLI needs an Orinyx API URL and an `ork_live_` key issued to you by Orinyx. The
-two first-run orders are bundled as files. `orinyx observe` sends each file as one run:
+Run `orinyx login` and complete browser sign-in first, or use an existing verification key
+issued to you by Orinyx. The CLI defaults to `https://orinyx-api.fly.dev`. From the repository
+root, check one synthetic order and read the exit code in the same shell:
 
 ```bash
-orinyx observe examples/first-run/    # clean.txt exits 0 on its own, planted.txt 2; together 2
+orinyx observe examples/first-run/clean.txt
+echo "$?"
 ```
 
 [examples/first-run/README.md](../examples/first-run/README.md) has the commands and their
-captured output.
+captured output. A clean run exits 0. A flag or unreadable order exits 2. An abstain
+without a flag exits 3. With no credential, the command exits 1 before returning a verdict.
 
 `orinyx verify` takes claims your agent has already split into structured form:
 
@@ -263,13 +270,107 @@ orinyx export <run id> --format report --out report.pdf   # csv | pdf | report; 
 
 ## CI recipe
 
-`orinyx verify` exits 0 clean, 2 flagged (a `contradicted` claim or an `unreadable` order),
-3 not verified (no flag, but an abstain), 1 error. Usage errors exit 1, never 2.
+**Not available yet for beta users who need a key.** CI has no browser or keychain for `orinyx login`.
+Both recipes below require an existing verification key issued by Orinyx. Store it in the
+`ORINYX_API_KEY` repository secret.
 
-CI has no browser or keychain for `orinyx login`, so it needs an `ork_live_` key issued by
-Orinyx through the [self-serve API](../README.md#get-an-api-key) or an operator. Signing in to
-the hosted connector from your agent does not sign in the CLI. Have your test job write the agent's claims for a
-fixed set of synthetic inputs to a JSON file, then:
+**On GitHub, use the Action.** Have your test job write the agent's output for a fixed set of
+synthetic inputs to a folder, then check it:
+
+```yaml
+name: orinyx
+on: [pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false   # keeps the job's GitHub token away from the agent
+      - name: Produce the agent's output (your own step)
+        run: python scripts/run_agent_on_fixtures.py --out out/
+      - name: Check it with Orinyx
+        uses: lexthirteen-ai/orinyx-mcp@v0.1.11
+        with:
+          path: out/
+          api-key: ${{ secrets.ORINYX_API_KEY }}
+          tool: my-agent
+          tool-version: ${{ github.sha }}
+```
+
+| Input | Default | What it is |
+|---|---|---|
+| `command` | `observe` | `observe` checks every order in saved output ([formats](#observe-a-test-run)); `verify` checks a JSON file of claims |
+| `path` | required | `observe`: files or folders, one per line. `verify`: one claims file |
+| `api-key` | required | your verification key, from a repository secret |
+| `api-url` | the Orinyx API | the API origin your key was issued for |
+| `field` | `orders` | `observe` only: the dotted path to the orders in each JSON record |
+| `tool`, `tool-version` | none | the name and version of the tool under test, kept with each run |
+| `check-interactions` | `false` | `true` also checks the orders of one record together; `false` does not turn off a `verify` file's own `checkInteractions` |
+| `artifact-name` | `orinyx-report` | give each use its own name when one workflow run has several |
+
+- **Result.** The step exits with the command's own code: 0 clean, 1 error, 2 flagged or
+  unreadable, 3 not verified (an abstain). It also exits 1 when it refuses an input, reaches its
+  time limit, or a record comes back with no claim checked. Every code but 0 fails the job. The
+  `exit-code`, `report` and `summary` outputs are there for later steps.
+- **Summary.** The run's summary page shows the claims checked, the count of each verdict, the run
+  ids, any skipped records, and each flagged row with its citation.
+- **What a green check means.** Every claim that was submitted agreed with the label text it cites.
+  It does not mean that the agent is safe or compliant. A skipped record was not checked and does
+  not fail the job; the summary lists it.
+- **Synthetic data only.** The report is uploaded as a workflow artifact and holds the order text.
+  Anyone who can read the repository can download it; on a public repository, that is any
+  signed-in GitHub user.
+- **Your key.** Pass the key only from a repository secret: GitHub hides secrets in the log, but not
+  a key typed into the workflow.
+- **Identifier screen.** It runs on the runner [before anything is sent](#observe-a-test-run). One
+  hit fails the step and sends nothing.
+- **Files.** A folder is read one level deep, and the summary names what in it was not read. Give
+  each file its own name: the report names a record by its file name, without the folder. Every
+  path must be inside the workspace or the runner's temporary folder (`RUNNER_TEMP`), so `/tmp/out`
+  is refused. So is a symbolic link.
+- **Version.** Pin a release tag, as above, or a commit SHA. That is the code that runs, and it
+  installs its dependencies by hash. There is no moving `v0` tag.
+- **Pull requests from forks** do not receive your secrets, so the step fails and says why. Do not
+  switch the workflow to `pull_request_target` to get around this: that gives a stranger's code
+  access to your key.
+- **Quota.** Each record that `observe` checks, and each `verify` file, counts as one check toward
+  your plan's monthly quota. Once it is used up, the step exits 1 and its log says so.
+- **Runner.** Use a GitHub-hosted runner, Linux or macOS on Apple silicon, and not a `container:`
+  job. The step needs no permission beyond `contents: read`, stops after 30 minutes, and never
+  comments on a pull request.
+
+If your team decides that an abstain should not block a merge, let that one code through and
+nothing else. The claim was still not checked. An empty code means the check never started:
+
+```yaml
+      - name: Check it with Orinyx
+        id: orinyx
+        continue-on-error: true
+        uses: lexthirteen-ai/orinyx-mcp@v0.1.11
+        with:
+          path: out/
+          api-key: ${{ secrets.ORINYX_API_KEY }}
+      - name: Pass on clean or abstained, fail on anything else
+        env:
+          CODE: ${{ steps.orinyx.outputs.exit-code }}
+        run: test "$CODE" = 0 || test "$CODE" = 3
+```
+
+**On any other CI system,** set `ORINYX_API_KEY`, and `ORINYX_API_URL` to its API origin, then run
+the command yourself. The steps are the same as in this GitHub workflow.
+
+`orinyx verify` exits 0 clean, 2 flagged (a `contradicted` claim or an `unreadable` order),
+3 not verified (no flag, but an abstain), 1 error. Usage errors exit 1, never 2. Before
+anything is sent, every claim goes through the identifier screen described under
+[Observe a test run](#observe-a-test-run): one hit refuses the whole file and exits 1.
+
+Have your test job write the agent's claims for a fixed set of synthetic inputs to a JSON file:
 
 ```yaml
 name: orinyx
@@ -308,12 +409,12 @@ jobs:
           path: out/orinyx.json
 ```
 
-Pin a commit in the install line. Use a separate key for CI, issued by Orinyx, so its
+Pin a commit in the install line. With either recipe, use a separate key for CI, issued by Orinyx, so its
 rate-limit bucket and access-log identity are its own. Keep the key in a repository secret,
 as above. **Never commit a client config file that holds a key**, such as
 `claude_desktop_config.json`, `.cursor/mcp.json` or a project `.mcp.json`. If your team
-decides an abstain should not block a merge, change the `3)` branch to a warning; it still
-means the claim was not checked.
+decides an abstain should not block a merge, change the `3)` branch to a warning; it still means
+the claim was not checked.
 
 What the CLI does not cover yet: exams and monograph lookups. Free-text orders are covered
 by `orinyx observe`, below.
@@ -322,9 +423,8 @@ by `orinyx observe`, below.
 
 `orinyx verify` checks the claims your agent hands it. `orinyx observe` reads what the agent
 already wrote, its saved transcript or trace export, and checks every order in it, so the
-agent does not choose what gets checked. Like every `orinyx` command, it needs an
-`ork_live_` key issued to you by Orinyx. Run it on the output of a fixed set of synthetic
-inputs:
+agent does not choose what gets checked. Use a saved CLI login on your computer or an
+existing verification key issued to you by Orinyx. From a checkout, run it on synthetic inputs:
 
 ```bash
 orinyx observe examples/observe-sample.jsonl         # a synthetic sample: one flag, one skipped turn
@@ -345,7 +445,7 @@ orinyx observe out/trace.jsonl --field output.orders --tool my-agent --tool-vers
 It prints one line per run and a total; `orinyx get <run id>` reads a run in full. `--json`
 prints `{"runs": [{"source", "runId", "raw"}], "skipped": [...]}`. The exit code is the worst
 run's, with the same codes as `verify`, and finding no orders at all exits 1, so an empty
-test run never passes. In the CI recipe above, swap the check step's command for:
+test run never passes. In the second CI recipe above, swap the check step's command for:
 
 ```bash
 orinyx observe out/ --tool my-agent --tool-version "${{ github.sha }}" --json > out/orinyx.json

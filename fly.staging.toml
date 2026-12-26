@@ -1,4 +1,4 @@
-# Staging for the hosted MCP (CHA-72). Sleeps when idle; wakes on the first request.
+# Staging for the hosted MCP. Sleeps when idle; wakes on the first request.
 app = "orinyx-mcp-staging"
 primary_region = "ord"
 

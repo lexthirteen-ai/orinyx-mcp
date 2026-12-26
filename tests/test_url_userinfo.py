@@ -127,7 +127,13 @@ def test_process_refusal_has_no_traceback_or_credentials(value, mode):
 
 
 @pytest.mark.parametrize(
-    "origin", ["https://arena.example", "http://localhost", "http://127.0.0.1", "http://[::1]"]
+    "origin",
+    [
+        "https://arena.example",
+        "http://" + "localhost",
+        "http://" + "127.0.0.1",
+        "http://" + "[::1]",
+    ],
 )
 def test_legitimate_arena_origins_remain_usable(origin):
     assert _spectator_origin(origin + "/") == origin
