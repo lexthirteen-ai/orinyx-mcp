@@ -141,14 +141,33 @@ class Step:
         self.files = {p.name: p.read_text(encoding="utf-8") for p in work.glob("orinyx-*")}
 
 
+@pytest.fixture(scope="module")
+def action_python(tmp_path_factory):
+    """A Python set up the way the install step does it: the Action's folder comes from a .pth
+    file, so the check step finds its modules however this package itself was installed."""
+    root = tmp_path_factory.mktemp("action-python")
+    subprocess.run([sys.executable, "-I", "-m", "venv", "--without-pip", root], check=True)
+    python = root / "bin" / "python"
+
+    def ask(exe, code):
+        command = [exe, "-I", "-c", f"import sys, sysconfig; {code}"]
+        return subprocess.check_output(command, text=True)
+
+    packages = ask(python, "print(sysconfig.get_path('purelib'))").strip()
+    # This Python's own search path stands in for the dependencies the install step adds.
+    installed = ask(sys.executable, "print(*sys.path, sep='\\n')")
+    Path(packages, "orinyx.pth").write_text(f"{ROOT}\n{installed}")
+    return python
+
+
 @pytest.fixture
-def step(tmp_path, api):
+def step(tmp_path, api, action_python):
     """Run the check step in a fresh checkout directory with the given inputs."""
     checkout, runner, work = (tmp_path / name for name in ("checkout", "runner", "work"))
     for path in (checkout, runner, work / "venv" / "bin"):
         path.mkdir(parents=True)
     python = work / "venv" / "bin" / "python"
-    python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+    python.write_text(f'#!/bin/sh\nexec "{action_python}" "$@"\n')
     python.chmod(0o755)
 
     def go(path, key=KEY, **inputs):

@@ -3,7 +3,25 @@
 All notable changes to this project are recorded here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.13] - 2026-12-26
+
+The first package with the changes listed under 0.1.12, which was tagged but not published to PyPI:
+its release tests failed because of how they were set up, not because of a fault in the package or
+the GitHub Action.
+
+### Added
+
+- Chat apps that support MCP Apps can show a **Cited sources** card beside the results of
+  `verify_order_text`, `verify_medications` and `get_verification`. It lists the citations already
+  in the result. The text and structured results are unchanged.
+
+### Fixed
+
+- The GitHub Action's tests no longer depend on how the package was installed.
+
 ## [0.1.12] - 2026-12-25
+
+Not published to PyPI. The GitHub Action runs from its tag, so `@v0.1.12` works.
 
 ### Added
 
@@ -337,7 +355,8 @@ drug, and combination products. Most show up as a NOT VERIFIED row, a refused or
 total that was not checked, so a missing flag is never evidence that an order is safe. See
 [Known limits](docs/RELEASE_NOTES_2026-11-02.md#known-limits).
 
-[Unreleased]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.12...HEAD
+[Unreleased]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.13...HEAD
+[0.1.13]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.12...v0.1.13
 [0.1.12]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.11...v0.1.12
 [0.1.11]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.10...v0.1.11
 [0.1.10]: https://github.com/lexthirteen-ai/orinyx-mcp/compare/v0.1.9...v0.1.10
