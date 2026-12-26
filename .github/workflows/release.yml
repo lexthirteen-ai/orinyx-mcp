@@ -2,7 +2,7 @@ name: Publish to TestPyPI and PyPI
 
 # Stable version tags follow the repository's release process. Build once without OIDC;
 # publish the same checked distributions to TestPyPI, then PyPI, with owner approval in each.
-# CHA-142 L5b: Lex must allowlist exactly this action reference (v1.14.3):
+# The repository owner must allowlist exactly this action reference (v1.14.3):
 # pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
 
 on:

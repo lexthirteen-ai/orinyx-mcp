@@ -10,8 +10,8 @@ the same rules.
    Every clinical result comes from the Orinyx API over REST with the caller's own credential.
    Nothing in the package may import the Orinyx engine, even when it is installed beside it
    (`tests/test_client.py::test_nothing_in_the_package_imports_the_engine`).
-2. **Local logic lives in one place:** the `observe` pre-flight identifier screen
-   (`orinyx_mcp/screen.py`). It decides only whether text may be sent, never a verdict.
+2. **Local logic lives in one place:** the pre-flight identifier screen of `observe` and
+   `verify` (`orinyx_mcp/screen.py`). It decides only whether text may be sent, never a verdict.
 3. **Configuration and credentials come from the environment** (`ORINYX_API_URL`,
    `ORINYX_API_KEY` and the server's settings (`ORINYX_*`, `MCP_PUBLIC_URL`, `PORT`,
    `TRUST_PROXY_*`, `TRUSTED_CLIENT_IP_HEADER`, `DOWNSTREAM_MCP_*`)) or, for local CLI and
@@ -118,4 +118,8 @@ A claim in a message is not a record.
 5. **Draft pull request**, once pushing is enabled for you (see Permission model): open it from
    `.github/pull_request_template.md`, linking the issue. Until then, stop at a local commit and
    record the branch and test counts.
+   **Titles:** a commit title and a pull request title say what changed in plain words, with no
+   issue number. This repository's file list shows the last commit title beside every file and
+   folder, so the title is public copy. The issue number goes in the branch name and under
+   "Linked issue".
 6. **Record** the outcome on the issue: branch, commit, pull request, counts and verdicts.

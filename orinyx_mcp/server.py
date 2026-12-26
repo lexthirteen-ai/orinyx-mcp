@@ -14,12 +14,13 @@ import time
 from collections.abc import Callable
 from contextlib import contextmanager
 from importlib import resources
-from typing import Any
+from typing import Annotated, Any
 
 from orinyx_mcp import tools
-from orinyx_mcp.client import OrinyxApiError, OrinyxClient
+from orinyx_mcp.client import OrinyxApiError, OrinyxClient, VerificationResponse
 from orinyx_mcp.config import ConfigError
 from orinyx_mcp.gateway import Gateway
+from orinyx_mcp.tools.verify import run_text
 
 # The not-for-clinical-use statement, worded by the owner on 2026-10-31. It
 # opens the server INSTRUCTIONS and every tool description; tests pin the exact text.
@@ -289,7 +290,7 @@ def build_server(
     **server_options: Any,
 ):
     from mcp.server.mcpserver import MCPServer
-    from mcp.types import BlobResourceContents, EmbeddedResource
+    from mcp.types import BlobResourceContents, CallToolResult, EmbeddedResource, TextContent
 
     server_class = MCPServer
     instructions = INSTRUCTIONS
@@ -304,6 +305,20 @@ def build_server(
     handlers, level = list(root.handlers), root.level
     # The icons go to the constructor (the gateway subclass inherits it).
     server_options.setdefault("icons", server_icons())
+    if os.environ.get("ORINYX_ARENA_ENABLED") == "true":
+        from mcp.server.apps import Apps
+
+        from orinyx_mcp.arena_window import add_arena_window
+
+        # Extensions are fixed when the server is built, and it takes one Apps extension only:
+        # every window this server offers goes on the same one.
+        extensions = list(server_options.get("extensions") or ())
+        apps = next((item for item in extensions if isinstance(item, Apps)), None)
+        if apps is None:
+            apps = Apps()
+            extensions.append(apps)
+        add_arena_window(apps)
+        server_options["extensions"] = extensions
     try:
         server = server_class("orinyx", instructions=instructions, **server_options)
     finally:
@@ -312,13 +327,40 @@ def build_server(
 
     _guard_tool_descriptions(server)
 
+    # The SDK publishes and validates the annotated schema. Return the original JSON
+    # directly so model defaults and unmodeled engine fields never change on the wire.
+    VerificationOutput = Annotated[CallToolResult, VerificationResponse]
+
+    def verification_output(run: dict, accuracy: dict | None = None) -> CallToolResult:
+        table = run_text(run, accuracy)
+        # JSON escapes can decode to lone surrogates, even in unmodeled keys.
+        # Catch them before the SDK's UTF-8 writer would tear down the session.
+        try:
+            json.dumps(run, ensure_ascii=False).encode("utf-8")
+        except UnicodeEncodeError:
+            return CallToolResult(
+                is_error=True,
+                content=[
+                    TextContent(
+                        type="text", text=table.encode("utf-8", "backslashreplace").decode()
+                    ),
+                    TextContent(
+                        type="text",
+                        text="Structured result unavailable: invalid Unicode in API response.",
+                    ),
+                ],
+            )
+        return CallToolResult(
+            content=[TextContent(type="text", text=table)], structured_content=run
+        )
+
     @server.tool()
     def verify_medications(
         claims: list[dict[str, Any]],
         tool_name: str | None = None,
         tool_version: str | None = None,
         check_interactions: bool = False,
-    ) -> str:
+    ) -> VerificationOutput:
         """Verify STRUCTURED medication claims. Each claim: {rawText, drug, claimType,
         structuredValue} where claimType is one of dose_range, route, frequency, indication,
         contraindication, interaction, monitoring, controlled_substance, rems_attestation.
@@ -334,13 +376,13 @@ def build_server(
         Claims must be synthetic test data, never real patient records or identifiers:
         rawText is stored in the audit record."""
         with _calling(client_for) as client:
-            return tools.verify_medications(
-                client,
-                claims=claims,
+            result = client.verify(
+                claims,
                 tool_name=tool_name,
                 tool_version=tool_version,
                 check_interactions=check_interactions,
             )
+            return verification_output(result.raw)
 
     @server.tool()
     def verify_order_text(
@@ -348,29 +390,30 @@ def build_server(
         tool_name: str | None = None,
         tool_version: str | None = None,
         check_interactions: bool = False,
-    ) -> str:
+    ) -> VerificationOutput:
         """Verify medication orders exactly as written, e.g. "warfarin 5 mg by mouth
         daily" (one drug per order, at most 50 orders of 500 characters). Orinyx splits
-        each order into its dose, route and frequency claims itself, with no model, and
-        checks each on its own, so a part it cannot read never hides one it can. Pass the
+        each order into medication identity, dose, route and frequency claims, with no model,
+        and checks each on its own, so a part it cannot read never hides one it can. Pass the
         text unchanged: never correct, complete or re-spell an order first. Each row names
         the check that produced it (beta). Orders must be synthetic test data, never real
         patient records or identifiers: the text is stored in the audit record."""
         with _calling(client_for) as client:
-            return tools.verify_order_text(
-                client,
-                orders=orders,
+            result = client.verify_orders(
+                orders,
                 tool_name=tool_name,
                 tool_version=tool_version,
                 check_interactions=check_interactions,
             )
+            return verification_output(result.raw)
 
     @server.tool()
-    def get_verification(run_id: str) -> str:
+    def get_verification(run_id: str) -> VerificationOutput:
         """Read a saved verification run (and its physician-review accuracy, if any).
         Each row names the check that produced it (beta)."""
         with _calling(client_for) as client:
-            return tools.get_verification(client, run_id=run_id)
+            result = client.get_run(run_id)
+            return verification_output(result.raw, tools._accuracy_or_none(client, run_id))
 
     @server.tool()
     def get_accuracy(run_id: str) -> str:

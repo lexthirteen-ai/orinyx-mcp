@@ -13,6 +13,7 @@ import httpx
 import pytest
 from orinyx_mcp import cli
 from orinyx_mcp.client import OrinyxClient
+from orinyx_mcp.server import build_server, shared
 from orinyx_mcp.text import render_run_table, render_run_text
 
 RUN_ID = "4f7a2c1e-9b3d-4e8a-8c51-2a6d0e9f3b17"
@@ -60,6 +61,31 @@ def test_a_lone_surrogate_is_shown_as_its_escape_in_both_forms(render):
     assert text.encode("utf-8")  # a terminal can be sent every character
     assert "warfarin 20 mg" + SHOWN + " daily" in text
     assert len(text.split("\n")) == len(render(CLEAN, None).split("\n"))
+
+
+async def test_malformed_structured_output_keeps_the_table_and_session_usable():
+    responses = iter([HOSTILE, {**CLEAN, "extra": [{LONE: "value"}]}, CLEAN])
+
+    def respond(request):
+        return httpx.Response(
+            200,
+            content=json.dumps(next(responses)).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+
+    with OrinyxClient(
+        "https://orinyx.example", "synthetic", transport=httpx.MockTransport(respond)
+    ) as client:
+        server = build_server(shared(client))
+        args = {"orders": ["warfarin 20 mg daily"]}
+        for run in (HOSTILE, CLEAN):
+            result = await server.call_tool("verify_order_text", args)
+            wire = json.loads(result.model_dump_json(by_alias=True, exclude_none=True))
+            assert wire["isError"] and "structuredContent" not in wire
+            assert wire["content"][0]["text"] == render_run_table(run) + f"\n\nRun id: {RUN_ID}"
+            assert "invalid Unicode" in wire["content"][1]["text"]
+        result = await server.call_tool("verify_order_text", args)
+        assert not result.is_error and result.structured_content == CLEAN
 
 
 def _get(args, run, monkeypatch, capsys):

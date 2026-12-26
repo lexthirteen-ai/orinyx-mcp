@@ -305,6 +305,29 @@ def test_observe_displays_file_names_on_one_line(env, tmp_path, capsys):
     )
 
 
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        ('{"orders": ["call 555-123-4567"]}', "#0: looks like it holds a patient identifier"),
+        ('{"orders": 5}', "#0: 'orders' is neither a string nor a list of strings"),
+        ("{", "#0: not JSON"),
+        (json.dumps({"orders": ["x"] * 51}), "#0: 51 orders; one run takes at most"),
+        (json.dumps({"orders": ["x" * 501]}), "#0: order 1 is 501 characters"),
+    ],
+)
+def test_observe_refusals_display_the_file_name_on_one_line(
+    env, tmp_path, capsys, content, message
+):
+    path = tmp_path / "turn\n\tdata\x1b.jsonl"
+    path.write_text(content + "\n")
+    fake = Recorder()
+    assert _observe([str(path)], fake) == cli.EXIT_ERROR
+    assert fake.calls == []
+    err = capsys.readouterr().err
+    assert err.startswith("orinyx: turn data\\x1b.jsonl" + message)
+    assert err.count("\n") == 1 and "\x1b" not in err
+
+
 def test_observe_screen_hit_refuses_everything_and_never_repeats_the_text(env, tmp_path, capsys):
     _jsonl(tmp_path / "a.jsonl", [{"orders": ["warfarin 5 mg daily"]}])
     _jsonl(tmp_path / "b.jsonl", [{"orders": ["aspirin 81 mg daily", "call 555-123-4567"]}])
@@ -314,6 +337,107 @@ def test_observe_screen_hit_refuses_everything_and_never_repeats_the_text(env, t
     err = capsys.readouterr().err
     assert "b.jsonl#0" in err and "phone" in err
     assert "555-123-4567" not in err
+
+
+def _screening_client(calls, patterns=None):
+    """A real client over a stub API that records each request; the API's own screen is
+    served when `patterns` is given, and absent (404) when not."""
+
+    def handler(request):
+        calls.append((request.method, request.url.path))
+        if request.url.path == "/v1/screen/patterns":
+            if patterns is None:
+                return httpx.Response(404, json={"error": {"code": "not_found", "message": "no"}})
+            return httpx.Response(200, json={"patterns": patterns})
+        return httpx.Response(200, json=CLEAN)
+
+    return lambda url, key: OrinyxClient(url, key, transport=httpx.MockTransport(handler))
+
+
+def _claims_file(tmp_path, *claims, **body):
+    path = tmp_path / "claims.json"
+    path.write_text(json.dumps({"assertions": list(claims), **body} if body else list(claims)))
+    return path
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_verify_screen_hit_sends_nothing_and_never_repeats_the_text(env, tmp_path, capsys, as_json):
+    hit = {**CLAIMS[0], "rawText": "warfarin 5 mg, call 555-123-4567"}
+    path = _claims_file(tmp_path, CLAIMS[0], hit)
+    calls = []
+    argv = ["verify", "--file", str(path)] + (["--json"] if as_json else [])
+    assert cli.main(argv, client_factory=_screening_client(calls)) == cli.EXIT_ERROR
+    assert calls == []
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        "orinyx: claim 2 (rawText): looks like it holds a patient identifier (phone). "
+        "Nothing was sent. Verify synthetic test data only.\n"
+    )
+
+
+def test_verify_never_repeats_a_field_name_that_is_itself_an_identifier(env, tmp_path, capsys):
+    path = _claims_file(tmp_path, {**CLAIMS[0], "MRN 1234": "x"})
+    calls = []
+    argv = ["verify", "--file", str(path)]
+    assert cli.main(argv, client_factory=_screening_client(calls)) == cli.EXIT_ERROR
+    assert calls == []
+    err = capsys.readouterr().err
+    assert "claim 1 (another field)" in err and "1234" not in err
+
+
+def test_verify_also_reads_with_the_apis_own_patterns(env, tmp_path, capsys):
+    served = [{"name": "lot", "pattern": r"\bLOT\b", "flags": 0}]
+    path = _claims_file(tmp_path, {**CLAIMS[0], "rawText": "warfarin 5 mg LOT 7"})
+    calls = []
+    argv = ["verify", "--file", str(path)]
+    assert cli.main(argv, client_factory=_screening_client(calls, served)) == cli.EXIT_ERROR
+    assert calls == [("GET", "/v1/screen/patterns")]
+    assert "claim 1 (rawText)" in capsys.readouterr().err
+
+
+def test_verify_sends_clean_claims_after_the_screen(env, tmp_path, capsys):
+    path = _claims_file(tmp_path, CLAIMS[0])
+    calls = []
+    argv = ["verify", "--file", str(path)]
+    assert cli.main(argv, client_factory=_screening_client(calls)) == cli.EXIT_CLEAN
+    assert calls == [("GET", "/v1/screen/patterns"), ("POST", "/v1/verifications")]
+
+
+@pytest.mark.parametrize("command", ["verify", "observe"])
+@pytest.mark.parametrize(
+    ("flags", "words"),
+    [
+        (["--tool", "agent 555-123-4567"], "tool name"),
+        (["--tool-version", "123-45-6789"], "tool version"),
+    ],
+)
+def test_the_tool_name_and_version_are_screened(env, tmp_path, capsys, command, flags, words):
+    claims = _claims_file(tmp_path, CLAIMS[0])
+    orders = tmp_path / "turn.txt"
+    orders.write_text("warfarin 5 mg by mouth daily\n")
+    calls = []
+    argv = ["verify", "--file", str(claims)] if command == "verify" else ["observe", str(orders)]
+    code = cli.main([*argv, *flags], client_factory=_screening_client(calls))
+    assert code == cli.EXIT_ERROR and calls == []
+    err = capsys.readouterr().err
+    assert words in err and "Nothing was sent." in err
+    assert "555-123-4567" not in err and "123-45-6789" not in err
+
+
+def test_a_tool_name_in_the_claims_file_is_screened(env, tmp_path, capsys):
+    path = _claims_file(tmp_path, CLAIMS[0], toolName="agent 555-123-4567")
+    calls = []
+    argv = ["verify", "--file", str(path)]
+    assert cli.main(argv, client_factory=_screening_client(calls)) == cli.EXIT_ERROR
+    assert calls == [] and "tool name" in capsys.readouterr().err
+
+
+def test_observe_reads_each_order_as_the_api_would_store_it(env, tmp_path, capsys):
+    path = _jsonl(tmp_path / "a.jsonl", [{"orders": ["warfarin 5 mg 555" + " " * 3 + "123-4567"]}])
+    fake = Recorder()
+    assert _observe([str(path)], fake) == cli.EXIT_ERROR
+    assert fake.calls == [] and "phone" in capsys.readouterr().err
 
 
 def test_observe_refuses_records_over_the_api_limits(env, tmp_path, capsys):

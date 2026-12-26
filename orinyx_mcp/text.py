@@ -8,6 +8,7 @@ per claim, which chat clients show as a table (a tester asked for results in a t
 the API's JSON (camelCase dicts), so they render exactly what the API returned.
 """
 
+import re
 from collections.abc import Mapping
 
 from orinyx_mcp.verdicts import KNOWN_VERDICTS, aggregate_disagreements, count_verdicts
@@ -114,6 +115,7 @@ SUGGESTIONS_HEADING = (
     "any of these):"
 )
 _PARTS = {
+    "identity": "Medication identity",
     "dose_range": "dose",
     "route": "route",
     "frequency": "frequency",
@@ -241,9 +243,26 @@ def _context_lines(run: Mapping) -> list[str]:
     return [f"{line} (found in: {_cell(where)})" if where else line]
 
 
+# A run of backslashes with the pipe after it, if there is one, or a pipe on its own. The run
+# is always taken whole, so a long run with no pipe is passed over once.
+_BACKSLASHES_OR_PIPE = re.compile(r"(\\+)(\|?)|\|")
+
+
+def _escaped_pipe(match: re.Match) -> str:
+    run, pipe = match.group(1) or "", match.group(2)
+    if run and not pipe:
+        return run
+    return run + ("\\" if len(run) % 2 else "") + "\\|"
+
+
 def _cell(value) -> str:
-    """One markdown table cell: a pipe or a line break in claim text must not break the row."""
-    return _one_line(value or "").replace("|", "\\|") or "-"
+    """One markdown table cell: a pipe or a line break in claim text must not break the row.
+
+    A pipe is written as backslash-pipe. An odd run of backslashes typed straight before it
+    gets one more first: left alone, the last of them would pair with the backslash added
+    here, and the pipe would end the cell. Nothing else changes: an even run before a pipe
+    was already safe, and a backslash anywhere else stays as typed."""
+    return _BACKSLASHES_OR_PIPE.sub(_escaped_pipe, _one_line(value or "")) or "-"
 
 
 def render_run_table(run: Mapping, accuracy: Mapping | None = None) -> str:
@@ -495,6 +514,8 @@ def render_run_text(run: Mapping, accuracy: Mapping | None = None) -> str:
         )
         for index, row in enumerate(supported, start=1):
             lines.append(f"{index}. {_one_line(row.get('rawText', ''))} ({_part(row)})")
+            if row.get("claimType") == "identity" and row.get("explanation"):
+                lines.append(f"   Why: {_one_line(row['explanation'])}")
             lines.append(f"   Citation: {_citation_line(row.get('citation'))}")
     else:
         lines.append("SUPPORTED (0)")

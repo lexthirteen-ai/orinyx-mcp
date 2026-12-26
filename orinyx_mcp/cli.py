@@ -30,7 +30,15 @@ from orinyx_mcp.client import (
     VerificationResult,
 )
 from orinyx_mcp.config import ConfigError
-from orinyx_mcp.screen import SCREEN_PATTERNS, Patterns, patterns_for, screen_orders
+from orinyx_mcp.screen import (
+    SCREEN_PATTERNS,
+    Patterns,
+    as_stored,
+    patterns_for,
+    screen_claim,
+    screen_orders,
+    screen_tool,
+)
 from orinyx_mcp.text import _one_line, render_accuracy_lines, render_run_text
 from orinyx_mcp.verdicts import KNOWN_VERDICTS, aggregate_disagreements, count_verdicts
 
@@ -216,6 +224,41 @@ def _load_claims(path: Path) -> tuple[list[dict], dict]:
     raise ValueError("expected a JSON list of claims or an object with an 'assertions' list")
 
 
+def _refusal(where: str, pattern: str, verb: str) -> ValueError:
+    # The pattern's name only, never the text it matched.
+    return ValueError(
+        f"{where}: looks like it holds a patient identifier ({pattern}). Nothing was sent. "
+        f"{verb} synthetic test data only."
+    )
+
+
+def _screen_before_sending(client: OrinyxClient, check: Callable[[Patterns], None]) -> None:
+    """Run `check`, which raises on a hit, with this package's copy of the screen before any
+    request, then with the API's own screen when this copy is not it."""
+    check(SCREEN_PATTERNS)
+    patterns = patterns_for(client)
+    if patterns is not SCREEN_PATTERNS:
+        check(patterns)
+
+
+def _preflight_tool(name: object, version: object, patterns: Patterns, verb: str) -> None:
+    hit = screen_tool(name, version, patterns)
+    if hit:
+        raise _refusal(*hit, verb)
+
+
+def _preflight_claims(
+    claims: Sequence[object], tool: object, tool_version: object, patterns: Patterns
+) -> None:
+    """Fail closed before any claim is sent: one refused claim stops the whole file."""
+    _preflight_tool(tool, tool_version, patterns, "Verify")
+    for number, claim in enumerate(claims, start=1):
+        hit = screen_claim(claim, patterns)
+        if hit:
+            field, pattern = hit
+            raise _refusal(f"claim {number} ({field})", pattern, "Verify")
+
+
 def _run_exit(result) -> int:
     counts = count_verdicts(result.verdicts)
     disagreements = aggregate_disagreements(counts, result.aggregate)
@@ -324,7 +367,7 @@ def _load_observed(paths: Sequence[Path], field: str) -> list[_Record]:
     return records
 
 
-def _preflight(records: Sequence[_Record], patterns: Patterns = SCREEN_PATTERNS) -> None:
+def _preflight(records: Sequence[_Record], patterns: Patterns) -> None:
     """Fail closed before any request: one refused record stops the whole invocation."""
     for record in records:
         if len(record.orders) > MAX_ORDERS_PER_RUN:
@@ -338,13 +381,9 @@ def _preflight(records: Sequence[_Record], patterns: Patterns = SCREEN_PATTERNS)
                     f"{_one_line(record.source)}: order {number} is {len(order)} characters; "
                     f"the API takes at most {MAX_ORDER_CHARS} characters. Nothing was sent."
                 )
-        hit = screen_orders(record.orders, patterns)
+        hit = screen_orders([*record.orders, *map(as_stored, record.orders)], patterns)
         if hit:
-            # The pattern's name only, never the text it matched.
-            raise ValueError(
-                f"{_one_line(record.source)}: looks like it holds a patient identifier ({hit}). "
-                "Nothing was sent. Observe synthetic test data only."
-            )
+            raise _refusal(_one_line(record.source), hit, "Observe")
 
 
 def _print_observed(runs: list[tuple[str, VerificationResult]], skipped: list[str], args) -> None:
@@ -387,10 +426,12 @@ def _print_observed(runs: list[tuple[str, VerificationResult]], skipped: list[st
 
 def _observe(client: OrinyxClient, args) -> int:
     records = _load_observed(args.paths, args.field)
-    _preflight(records)  # this package's copy first: a hit refuses before any request
-    patterns = patterns_for(client)  # the API's screen, when this copy is not it
-    if patterns is not SCREEN_PATTERNS:
+
+    def check(patterns: Patterns) -> None:
+        _preflight_tool(args.tool, args.tool_version, patterns, "Observe")
         _preflight(records, patterns)
+
+    _screen_before_sending(client, check)
     to_check = [record for record in records if record.orders]
     skipped = [record.source for record in records if not record.orders]
     if not to_check:
@@ -511,10 +552,16 @@ def main(argv: Sequence[str] | None = None, client_factory: ClientFactory | None
     try:
         if args.command == "verify":
             claims, body = _load_claims(args.file)
+            tool = args.tool or body.get("toolName")
+            tool_version = args.tool_version or body.get("toolVersion")
+            _screen_before_sending(
+                client,
+                lambda patterns: _preflight_claims(claims, tool, tool_version, patterns),
+            )
             result = client.verify(
                 claims,
-                tool_name=args.tool or body.get("toolName"),
-                tool_version=args.tool_version or body.get("toolVersion"),
+                tool_name=tool,
+                tool_version=tool_version,
                 check_interactions=args.check_interactions or bool(body.get("checkInteractions")),
             )
             print(json.dumps(result.raw, indent=2) if args.json else render_run_text(result.raw))

@@ -2,6 +2,8 @@
 
     python -I scripts/lint_release_workflow.py path/to/release.yml
 
+The release workflow's build job runs it on `.github/workflows/release.yml` itself.
+
 Prints one `FAIL:` line per problem and exits 1 when there is any. It reads the text only (no
 YAML library), so it is deliberately strict about layout: two-space indents, one key per line.
 It checks:

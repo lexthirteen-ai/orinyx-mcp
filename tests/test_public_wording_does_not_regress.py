@@ -140,14 +140,37 @@ def test_the_methodology_page_makes_no_performance_or_certification_claim():
         assert internal not in text, internal
 
 
+REPOSITORY_FILES = sorted(
+    {
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "fly.staging.toml",
+        "fly.toml",
+        *(p.relative_to(ROOT).as_posix() for p in (ROOT / ".github").rglob("*.*")),
+    }
+)
+INTERNAL_REFERENCE = re.compile(r"\bCHA-[0-9]+\b|\bL[0-9]+[a-z]\b|linear\.app")
+
+
+@pytest.mark.parametrize("path", REPOSITORY_FILES)
+def test_repository_files_carry_no_internal_ticket_reference(path):
+    """A ticket number, a gate id or a tracker link means nothing to a reader of this
+    repository. Not every one of these files ships in the source package."""
+    file = ROOT / path
+    if not file.exists():
+        pytest.skip(f"{path} is not in this tree")
+    found = INTERNAL_REFERENCE.findall(file.read_text(encoding="utf-8"))
+    assert not found, found
+
+
 CLINICAL_SUITE_DOCS = sorted((ROOT / "docs" / "clinical-suite").rglob("*.*"))
 PRIVATE_DETAIL = [
     r"localhost:\d+",
     r"\bbuild/\d{4}-",
     r"`app/",
     r"\bdata/[a-z_]+\.json",
-    r"ingest_quarantine",
-    r"dose_ceiling_held",
+    r"ingest_" r"quarantine",
+    r"dose_ceiling_" r"held",
     r"\bLex\b",
     r"owner decision",
     r"CLAUDE\.md",

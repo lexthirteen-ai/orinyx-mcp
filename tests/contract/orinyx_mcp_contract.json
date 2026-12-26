@@ -1,0 +1,14 @@
+{
+  "extends": "../fixtures/engine_contract.json",
+  "verification": {
+    "tools": ["verify_medications", "verify_order_text", "get_verification"],
+    "responseFields": ["runId", "verdicts", "aggregate"],
+    "rowFields": ["verdict", "severity", "severityReason", "citation", "check"],
+    "counts": ["supported", "contradicted", "abstain", "unreadable"],
+    "textSha256": {
+      "verify_medications": "5c11627917e95d14e8af07ace92b07186bd17560dc867524daca848df25a65a8",
+      "verify_order_text": "5c11627917e95d14e8af07ace92b07186bd17560dc867524daca848df25a65a8",
+      "get_verification": "bc514b420950804f2880093ef0c5954496fc2716a134651345bd8923e60de86a"
+    }
+  }
+}

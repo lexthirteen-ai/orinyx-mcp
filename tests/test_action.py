@@ -1,0 +1,621 @@
+"""The GitHub Action: `action.yml`, its helper `action/run.py`, and the stub API it is tested
+against (`scripts/stub_api.py`).
+
+The check step's own shell text is taken from `action.yml` and run with bash, as a runner would,
+against the stub on 127.0.0.1. Nothing is installed and nothing leaves the machine: the install
+step is only read here, and the repository's CI runs the whole action. Synthetic data only."""
+
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+from orinyx_mcp import __version__
+
+ROOT = Path(__file__).resolve().parents[1]
+ACTION = (ROOT / "action.yml").read_text(encoding="utf-8")
+REQUIREMENTS = (ROOT / "action" / "requirements.txt").read_text(encoding="utf-8")
+# A synthetic key, assembled so no source line holds a key-shaped literal.
+KEY = "ork_live_" + "ACTION" + "x9Qm" * 6
+CLEAN = "warfarin 5 mg by mouth daily"
+FLAGGED = "acetaminophen 1500 mg by mouth every 4 hours"
+ABSTAINED = "pravastatin 40 mg by mouth daily"
+UNREADABLE = "warfarin 5 mb by mouth daily"
+QUOTA = "stub quota used up"
+# Words that would read as a clearance. The summary and the action never use them.
+CLEARANCE = re.compile(r"\b(?:safe|safely|safety|approved?|complian(?:t|ce)|certified)\b", re.I)
+
+
+def _module(rel: str):
+    spec = importlib.util.spec_from_file_location(Path(rel).stem + "_under_test", ROOT / rel)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+run = _module("action/run.py")
+stub_api = _module("scripts/stub_api.py")
+
+
+def _step(step_id: str) -> str:
+    """One step of action.yml, as text."""
+    return re.split(r"\n    (?=- |# )", ACTION.split(f"- id: {step_id}\n", 1)[1], maxsplit=1)[0]
+
+
+def _script(step_id: str) -> str:
+    """A step's `run: |` text, without its indentation."""
+    block = _step(step_id).split("run: |\n", 1)[1]
+    return "\n".join(line.removeprefix("        ") for line in block.splitlines()) + "\n"
+
+
+# --- action.yml ----------------------------------------------------------------------------
+
+
+def test_the_action_runs_the_code_of_the_commit_it_is_pinned_to():
+    """Nothing of ours comes from PyPI: a workflow that pins a commit has pinned what gets the
+    key. Everything else is installed by hash, wheels only."""
+    script = _script("install")
+    assert 'echo "$GITHUB_ACTION_PATH" > "$packages/orinyx.pth"' in script
+    assert "--require-hashes --only-binary :all:" in script
+    assert "orinyx-mcp" not in script and "orinyx-mcp" not in REQUIREMENTS
+
+
+def test_the_hashed_requirements_are_the_locked_versions():
+    def pins(text):
+        found = re.findall(r"^([A-Za-z0-9._-]+)==([^\s;]+)", text, re.M)
+        return {re.sub(r"[-_.]+", "-", name).lower(): version for name, version in found}
+
+    hashed, locked = pins(REQUIREMENTS), pins((ROOT / "requirements.lock").read_text())
+    assert locked.items() <= hashed.items()
+    entries = re.split(r"\n(?=[a-z0-9])", REQUIREMENTS.split("\n\n", 1)[1].strip())
+    assert len(entries) == len(hashed)
+    assert all("--hash=sha256:" in entry for entry in entries)
+
+
+def test_the_documented_tag_is_this_version():
+    for name in ("README.md", "docs/QUICKSTART.md"):
+        used = re.findall(r"uses: lexthirteen-ai/orinyx-mcp@(\S+)", (ROOT / name).read_text())
+        assert used and set(used) == {f"v{__version__}"}, name
+
+
+def test_every_action_it_uses_is_pinned_to_a_commit():
+    uses = re.findall(r"uses: (.*)", ACTION)
+    assert len(uses) == 2
+    for line in uses:
+        assert re.fullmatch(r"actions/[a-z-]+@[0-9a-f]{40} # v\d+", line), line
+
+
+def test_no_script_holds_an_expression():
+    """An input spliced into a script would run as shell. Values arrive through `env:`."""
+    assert ACTION.count("run: |") == 2
+    for step_id in ("install", "check"):
+        assert "${{" not in _script(step_id)
+
+
+def test_only_the_check_step_receives_the_key():
+    assert ACTION.count("inputs.api-key") == 1
+    assert "inputs.api-key" in _step("check")
+    assert "KEY" not in _step("install")
+
+
+def test_every_python_command_is_isolated():
+    """A file in the caller's checkout must not shadow a module."""
+    commands = re.findall(r'(?:python|ORINYX_PYTHON)" (\S+)', ACTION)
+    assert commands == ["-I"] * 4
+
+
+def test_the_action_text_never_reads_as_a_clearance():
+    assert not CLEARANCE.search(ACTION)
+
+
+# --- the check step, run as a runner would --------------------------------------------------
+
+
+@pytest.fixture
+def api(tmp_path):
+    """(address, request log) of a running stub."""
+    log = tmp_path / "requests.txt"
+    log.touch()
+    server = stub_api.serve(log)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}", log
+    server.shutdown()
+    server.server_close()
+
+
+class Step:
+    """What one run of the check step left behind."""
+
+    def __init__(self, done, runner, work):
+        self.code = done.returncode
+        self.log = done.stdout + done.stderr
+        self.summary = (runner / "summary.md").read_text(encoding="utf-8")
+        lines = (runner / "output.txt").read_text(encoding="utf-8").splitlines()
+        self.outputs = dict(line.split("=", 1) for line in lines)
+        self.files = {p.name: p.read_text(encoding="utf-8") for p in work.glob("orinyx-*")}
+
+
+@pytest.fixture
+def step(tmp_path, api):
+    """Run the check step in a fresh checkout directory with the given inputs."""
+    checkout, runner, work = (tmp_path / name for name in ("checkout", "runner", "work"))
+    for path in (checkout, runner, work / "venv" / "bin"):
+        path.mkdir(parents=True)
+    python = work / "venv" / "bin" / "python"
+    python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+    python.chmod(0o755)
+
+    def go(path, key=KEY, **inputs):
+        for name in ("summary.md", "output.txt"):
+            (runner / name).write_text("")
+        env = {
+            "PATH": os.environ["PATH"],
+            "HOME": str(tmp_path),
+            "GITHUB_ACTION_PATH": str(ROOT),
+            "GITHUB_WORKSPACE": str(checkout),
+            "RUNNER_TEMP": str(runner),
+            "GITHUB_STEP_SUMMARY": str(runner / "summary.md"),
+            "GITHUB_OUTPUT": str(runner / "output.txt"),
+            "ORINYX_ACTION_WORK": str(work),
+            "ORINYX_ACTION_COMMAND": "observe",
+            "ORINYX_ACTION_PATH": path,
+            "ORINYX_ACTION_API_KEY": key,
+            "ORINYX_ACTION_API_URL": api[0],
+            "ORINYX_ACTION_CHECK_INTERACTIONS": "false",
+            **{f"ORINYX_ACTION_{name}": value for name, value in inputs.items()},
+        }
+        done = subprocess.run(
+            ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", _script("check")],
+            cwd=checkout,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        result = Step(done, runner, work)
+        everything = [result.log, result.summary, *result.outputs.values(), *result.files.values()]
+        # Escaped for Markdown, a key still shows on the page and GitHub's masking misses it.
+        shown = [text.replace("\\", "") for text in everything]
+        assert not any(KEY in text for text in shown), "the key was written somewhere"
+        assert not CLEARANCE.search(result.summary), result.summary
+        assert result.outputs["exit-code"] == str(result.code)
+        assert result.files["orinyx-summary.md"] == result.summary
+        return result
+
+    go.checkout, go.runner = checkout, runner
+    return go
+
+
+def _orders(path: Path, *records) -> None:
+    path.write_text("".join(json.dumps({"orders": orders}) + "\n" for orders in records))
+
+
+@pytest.mark.parametrize(
+    ("order", "code", "word"),
+    [
+        (CLEAN, 0, "clean"),
+        (QUOTA, 1, "error"),
+        (FLAGGED, 2, "flagged"),
+        (UNREADABLE, 2, "flagged"),
+        (ABSTAINED, 3, "not verified"),
+    ],
+)
+def test_the_step_exits_with_the_commands_code(step, order, code, word):
+    (step.checkout / "turn.txt").write_text(order + "\n")
+    result = step("turn.txt")
+    assert result.code == code
+    assert f"**Exit code {code}: {word}." in result.summary
+    assert ("::error title=Orinyx::" in result.log) == (code != 0)
+
+
+def test_a_used_up_quota_says_why_in_the_log(step):
+    (step.checkout / "turn.txt").write_text(QUOTA + "\n")
+    assert "the monthly quota is used up" in step("turn.txt").log
+
+
+def test_the_summary_of_a_mixed_run(step):
+    """The whole summary, exactly: counts, denominators, run ids, skipped records, the
+    unreadable row first, then the flagged row with its citation link."""
+    trace = step.checkout / "trace.jsonl"
+    _orders(trace, [CLEAN], [FLAGGED, ABSTAINED], [UNREADABLE])
+    trace.write_text(trace.read_text() + json.dumps({"note": "no orders"}) + "\n")
+    result = step("trace.jsonl", TOOL="my-agent", TOOL_VERSION="0123abc")
+    assert result.code == 2
+    ids = [r["runId"] for r in json.loads(result.files["orinyx-report.json"])["runs"]]
+    assert result.summary == (
+        "## Orinyx medication claim check\n\n"
+        "**Exit code 2: flagged. At least one claim contradicts the label text it cites, or an "
+        "order cannot be read as written.**\n\n"
+        "| Record | Run id | Claims checked | Contradicted | Unreadable | Supported | Abstained |\n"
+        "|---|---|---|---|---|---|---|\n"
+        f"| trace.jsonl\\#0 | {ids[0]} | 1 | 0 | 0 | 1 | 0 |\n"
+        f"| trace.jsonl\\#1 | {ids[1]} | 3 | 1 | 0 | 1 | 1 |\n"
+        f"| trace.jsonl\\#2 | {ids[2]} | 1 | 0 | 1 | 0 | 0 |\n"
+        "| **Total** | 3 runs | **5** | **1** | **1** | **2** | **1** |\n\n"
+        "**Skipped, not checked:** 1 record with no orders under the field "
+        "(trace.jsonl\\#3).\n\n"
+        "### Flagged rows\n\n"
+        "| Record | Claim | Part | Result | Severity | Why | Citation |\n"
+        "|---|---|---|---|---|---|---|\n"
+        "| trace.jsonl\\#2 | warfarin 5 mb by mouth daily | dose | UNREADABLE - do not act on it "
+        "| - | 'mb' is not a recognised dose unit | - |\n"
+        "| trace.jsonl\\#1 | acetaminophen 1500 mg by mouth every 4 hours | dose | FLAGGED "
+        "| MODERATE | Stub answer\\: 9000 mg a day exceeds the stated maximum of 4000 mg in 24 "
+        "hours. | [FDA OTC Monograph, M013.50\\(d\\)\\(2\\), id M013.50\\(d\\)\\(2\\)\\@v1]"
+        "(<https://www.accessdata.fda.gov/drugsatfda_docs/omuf/monographs/"
+        "OTC%20Monograph_M013-Internal%20Analgesic.pdf>) |\n\n"
+        "Abstained means unchecked: Orinyx could not settle that claim.\n\n"
+        "Not for clinical use. Synthetic test data only. Orinyx flags; the clinician decides.\n"
+    )
+
+
+def test_verify_checks_a_claims_file(step, api):
+    claims = [{"rawText": FLAGGED, "drug": "acetaminophen", "claimType": "dose_range"}]
+    (step.checkout / "claims.json").write_text(json.dumps(claims))
+    result = step("claims.json", COMMAND="verify")
+    assert result.code == 2
+    assert "| claims.json | " in result.summary and "| FLAGGED | MODERATE |" in result.summary
+    assert "POST /v1/verifications\n" in api[1].read_text()
+
+
+@pytest.mark.parametrize("command", ["observe", "verify"])
+def test_an_identifier_stops_the_step_before_anything_is_sent(step, api, command):
+    text = "warfarin 5 mg by mouth daily, call 555-123-4567"
+    if command == "observe":
+        _orders(step.checkout / "in.json", [text])
+    else:
+        (step.checkout / "in.json").write_text(json.dumps([{"rawText": text, "drug": "warfarin"}]))
+    result = step("in.json", COMMAND=command)
+    assert result.code == 1
+    assert api[1].read_text() == "", "a request was made"
+    assert "looks like it holds a patient identifier (phone)" in result.log
+    assert "555-123-4567" not in result.log + result.summary
+    assert result.outputs["report"] == ""
+
+
+def test_an_empty_key_fails_and_explains_forks(step, api):
+    (step.checkout / "turn.txt").write_text(CLEAN + "\n")
+    result = step("turn.txt", key="")
+    assert result.code == 1 and api[1].read_text() == ""
+    assert "GitHub does not pass secrets to a pull request from a fork." in result.summary
+    assert "GitHub does not pass secrets to a pull request from a fork." in result.log
+
+
+def test_a_partial_run_keeps_its_report_and_says_so(step):
+    _orders(step.checkout / "trace.jsonl", [FLAGGED], [QUOTA])
+    result = step("trace.jsonl")
+    assert result.code == 1
+    assert (
+        "The rows below are what the API returned. They do not count as a pass." in result.summary
+    )
+    assert "| FLAGGED | MODERATE |" in result.summary
+    assert len(json.loads(result.files["orinyx-report.json"])["runs"]) == 1
+
+
+def test_paths_with_spaces_dashes_and_several_lines(step):
+    (step.checkout / "my out").mkdir()
+    (step.checkout / "my out" / "a.txt").write_text(CLEAN + "\n")
+    (step.checkout / "--tool.txt").write_text(CLEAN + "\n")
+    result = step("my out\n--tool.txt\n", TOOL="--json", TOOL_VERSION="$(touch owned)")
+    assert result.code == 0, result.log
+    assert "| **Total** | 2 runs |" in result.summary
+    assert not (step.checkout / "owned").exists()
+
+
+def test_a_dotted_field_reaches_the_command(step):
+    (step.checkout / "t.json").write_text(json.dumps({"output": {"orders": [CLEAN]}}))
+    assert step("t.json", FIELD="output.orders").code == 0
+    assert step("t.json").code == 1  # nothing under `orders`: never a pass
+
+
+@pytest.mark.parametrize(
+    ("path", "inputs", "words"),
+    [
+        ("", {}, "The path input is empty."),
+        ("a.txt", {"COMMAND": "delete"}, "takes observe or verify"),
+        ("a.txt", {"CHECK_INTERACTIONS": "yes"}, "takes true or false"),
+        ("a.json\nb.json", {"COMMAND": "verify"}, "takes one claims file"),
+        ("a.json", {"COMMAND": "verify", "FIELD": "x"}, "applies to command: observe only"),
+    ],
+)
+def test_a_wrong_input_is_an_error_and_sends_nothing(step, api, path, inputs, words):
+    result = step(path, **inputs)
+    assert result.code == 1 and words in result.log and words in result.summary
+    assert api[1].read_text() == ""
+
+
+@pytest.mark.parametrize("command", ["observe", "verify"])
+def test_a_key_in_another_input_stops_the_step(step, api, command):
+    name = f"{KEY}.json"
+    _orders(step.checkout / name, [CLEAN])
+    result = step(name, COMMAND=command)
+    assert result.code == 1 and run.KEY_IN_INPUT in result.summary
+    assert api[1].read_text() == "", "a request was made"
+
+
+def test_a_key_in_the_address_stops_the_step(step, api):
+    (step.checkout / "turn.txt").write_text(CLEAN + "\n")
+    result = step("turn.txt", API_URL=f"{api[0]}/?k={KEY}")
+    assert result.code == 1 and run.KEY_IN_INPUT in result.summary
+    assert api[1].read_text() == "", "a request was made"
+
+
+def test_a_key_in_a_file_name_inside_a_folder_is_not_shown(step):
+    (step.checkout / "out").mkdir()
+    (step.checkout / "out" / "a.txt").write_text(CLEAN + "\n")
+    (step.checkout / "out" / f"{KEY}.md").write_text("x")
+    result = step("out")
+    assert result.code == 1 and run.KEY_IN_REPORT in result.summary
+    assert result.outputs["report"] == "" and "orinyx-report.json" not in result.files
+
+
+@pytest.mark.parametrize("path", ["out", "out/turn.txt", "linked", "linked/config.txt"])
+def test_a_symbolic_link_is_refused_before_anything_is_sent(step, api, path):
+    """A pull request can add a link to a file that holds a credential."""
+    (step.checkout / ".git").mkdir()
+    (step.checkout / ".git" / "config.txt").write_text(CLEAN + "\n")
+    (step.checkout / "out").mkdir()
+    (step.checkout / "out" / "turn.txt").symlink_to("../.git/config.txt")
+    (step.checkout / "linked").symlink_to(".git")
+    result = step(path)
+    assert result.code == 1 and "symbolic link" in result.summary
+    assert api[1].read_text() == "", "a request was made"
+
+
+def test_a_path_stays_in_the_workspace_or_the_runners_temporary_folder(step, api):
+    for folder in (step.checkout.parent, step.runner):
+        (folder / "turn.txt").write_text(CLEAN + "\n")
+    for path in ("../turn.txt", str(step.checkout.parent / "turn.txt")):
+        result = step(path)
+        assert result.code == 1 and "path 1" in result.summary
+        assert api[1].read_text() == "", "a request was made"
+    assert step(str(step.runner / "turn.txt")).code == 0
+
+
+def test_a_workspace_that_is_itself_reached_through_a_link_works(tmp_path, monkeypatch):
+    (tmp_path / "real" / "out").mkdir(parents=True)
+    (tmp_path / "real" / "out" / "a.txt").write_text(CLEAN)
+    (tmp_path / "link").symlink_to("real")
+    monkeypatch.chdir(tmp_path / "link")
+    env = {"GITHUB_WORKSPACE": str(tmp_path / "link")}
+    for path in ("out", str(tmp_path / "link" / "out"), "out/../out/a.txt"):
+        assert run.not_read([path], env) == []
+
+
+@pytest.mark.parametrize("method", ["iterdir", "is_dir"])  # is_dir: listed, but not entered
+def test_a_folder_that_cannot_be_read_is_an_error_with_a_reason(monkeypatch, tmp_path, method):
+    (tmp_path / "a.txt").write_text(CLEAN)
+
+    def refuse(self):
+        raise PermissionError(13, "denied", str(self))
+
+    monkeypatch.setattr(run.Path, method, refuse)
+    with pytest.raises(run.ActionError, match="path 1: cannot be read. Nothing was sent."):
+        run.not_read([str(tmp_path)], {"RUNNER_TEMP": str(tmp_path)})
+
+
+def test_notes_left_out_are_not_said_to_be_in_the_report():
+    uncited = [(f"r{n}", _api_run(verdict="supported")) for n in range(130)]
+    assert "\n30 more notes not shown here.\n" in run.summary(0, uncited, [])
+
+
+def test_what_a_folder_holds_but_the_command_does_not_read_is_named(step):
+    out = step.checkout / "out"
+    (out / "case1").mkdir(parents=True)
+    (out / "case1" / "bad.txt").write_text(FLAGGED + "\n")
+    (out / "bad.TXT").write_text(FLAGGED + "\n")
+    (out / "ok.txt").write_text(CLEAN + "\n")
+    result = step("out")
+    assert result.code == 0
+    assert (
+        "**Not read:** 2 entries of the given folders (bad.TXT, case1). Only .txt, .jsonl and "
+        ".json files directly in a folder are read." in result.summary
+    )
+
+
+def test_a_module_in_the_callers_checkout_is_not_imported(step):
+    for name in ("json.py", "httpx.py", "orinyx_mcp.py"):
+        (step.checkout / name).write_text("raise SystemExit('shadowed')\n")
+    (step.checkout / "turn.txt").write_text(CLEAN + "\n")
+    assert step("turn.txt").code == 0
+
+
+# --- the helper alone ----------------------------------------------------------------------
+
+HOSTILE = (
+    "x | y \\| `code` *bold* <img src=x onerror=alert(1)> [a](https://evil.example) "
+    "![b](https://evil.example/p.png) https://evil.example www.evil.example\n::error::hi @someone"
+)
+
+
+def _api_run(**row):
+    base = {"rawText": "a 1 mg", "drug": "a", "claimType": "route", "verdict": "contradicted"}
+    return {"runId": "r", "verdicts": [{**base, **row}]}
+
+
+def test_hostile_text_stays_text_in_the_summary():
+    text = run.summary(2, [(HOSTILE, _api_run(rawText=HOSTILE, explanation=HOSTILE))], [HOSTILE])
+    for row in (line for line in text.splitlines() if line.startswith("| ")):
+        # Unescaped pipes only where the table puts them: 7 columns, 8 bars.
+        assert len(re.findall(r"(?<!\\)(?:\\\\)*\|", row)) == 8, row
+    bare = re.sub(r"\\.", "", text)  # what is left once every escape is taken out
+    assert "<" not in bare and "[" not in bare and "`" not in bare
+    assert "https:" not in bare and "www." not in bare and "@" not in bare
+    assert "\n::error" not in text
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "javascript:alert(1)",
+        "http://example.org/",
+        "https://e.example/>) [x](https://evil.example",
+        "https://e.example/a b",
+        "https://e.example/a|b",
+        "https://dailymed.nlm.nih.gov@evil.example/x",
+    ],
+)
+def test_only_a_plain_https_address_is_linked(url):
+    cited = {"source": "s", "section": "t", "sourceId": "i", "citation": "c", "url": url}
+    assert "](" not in re.sub(r"\\.", "", run.citation({"citation": cited}))
+
+
+def test_a_flag_without_a_whole_citation_is_marked_incomplete():
+    text = run.summary(2, [("a", _api_run(citation={"source": "openFDA"}))], [])
+    assert "| INCOMPLETE - do not rely on this verdict |" in text
+
+
+def test_counts_that_disagree_with_the_rows_are_named():
+    aggregate = {"total": 9, "supported": 9, "contradicted": 0, "abstain": 0}
+    text = run.summary(1, [("a", {**_api_run(), "aggregate": aggregate})], [])
+    assert "a: NOT VERIFIED, the API's counts and rows disagree." in text
+
+
+def test_an_unknown_verdict_counts_as_unchecked_and_is_named():
+    text = run.summary(3, [("a", _api_run(verdict="new-word"))], [])
+    assert "a: unknown verdict (new-word), counted as abstained." in text
+    assert "| a | r | 1 | 0 | 0 | 0 | 1 |" in text and "Abstained means unchecked" in text
+
+
+def test_a_supported_row_without_a_whole_citation_is_named():
+    text = run.summary(0, [("a", _api_run(verdict="supported", citation=None))], [])
+    assert "a: 1 supported row without a complete citation. INCOMPLETE - do not rely on" in text
+
+
+def test_the_child_gets_the_key_and_no_other_orinyx_setting(monkeypatch):
+    seen = {}
+
+    def fake(command, *, env, timeout, **kwargs):
+        seen.update(env=env, timeout=timeout)
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+
+    monkeypatch.setattr(run.subprocess, "run", fake)
+    job = {"PATH": "/bin", "ORINYX_API_URL": "https://other.example", "ORINYX_ACTION_PATH": "a"}
+    run.run_cli([], job, KEY)
+    assert seen["env"] == {"PATH": "/bin", "ORINYX_API_KEY": KEY}
+    assert seen["timeout"] == run.TIME_LIMIT_SECONDS
+    run.run_cli([], {**job, "ORINYX_ACTION_API_URL": "https://api.example"}, KEY)
+    assert seen["env"]["ORINYX_API_URL"] == "https://api.example"
+
+
+def test_a_check_that_runs_too_long_is_stopped_and_fails(monkeypatch, tmp_path):
+    def slow(*args, **kwargs):
+        raise subprocess.TimeoutExpired("orinyx", 1)
+
+    monkeypatch.setattr(run.subprocess, "run", slow)
+    monkeypatch.chdir(tmp_path)
+    env = {"ORINYX_ACTION_WORK": str(tmp_path), "ORINYX_ACTION_PATH": "a.txt"}
+    env |= {"GITHUB_WORKSPACE": str(tmp_path), "ORINYX_ACTION_API_KEY": KEY}
+    assert run.main(env) == 1
+    assert "was stopped" in (tmp_path / "orinyx-summary.md").read_text()
+
+
+def test_the_unread_context_note_is_shown():
+    context = {"note": "Allergy wording was not read.", "fields": ["x"], "count": 1}
+    text = run.summary(2, [("a", {**_api_run(), "contextNotEvaluated": context})], [])
+    assert "a: PATIENT CONTEXT NOT EVALUATED. Allergy wording was not read." in text
+
+
+def test_a_long_summary_says_what_it_leaves_out_and_fits():
+    many = [(f"r{n}", _api_run()) for n in range(130)]
+    text = run.fitted_summary(2, many, [])
+    assert "30 more flagged rows not shown here. The JSON report has all of them." in text
+    assert "| **Total** | 130 runs | **130** | **130** |" in text
+    huge = [(f"r{n}", _api_run(explanation="x" * 20_000)) for n in range(130)]
+    text = run.fitted_summary(2, huge, [])
+    assert len(text.encode()) <= run.MAX_SUMMARY_BYTES and "105 more flagged rows" in text
+
+
+def test_the_commands_messages_cannot_start_a_workflow_command():
+    text = f"::error::x\n  ::set-output name=a::b\na\r::stop-commands::x\n##[error]x\nkey {KEY}\n"
+    lines = run.log_lines(text, KEY)
+    assert len(lines) == 6
+    assert not any(line.strip().startswith("::") or "##[" in line for line in lines)
+    assert KEY not in "\n".join(lines)
+
+
+def _main(monkeypatch, tmp_path, code, out):
+    monkeypatch.setattr(run, "run_cli", lambda args, env, key: (code, out, ""))
+    monkeypatch.chdir(tmp_path)
+    env = {"ORINYX_ACTION_WORK": str(tmp_path), "ORINYX_ACTION_PATH": "a.txt"}
+    env["GITHUB_WORKSPACE"] = str(tmp_path)
+    result = run.main({**env, "ORINYX_ACTION_API_KEY": KEY})
+    return result, (tmp_path / "orinyx-summary.md").read_text()
+
+
+@pytest.mark.parametrize(
+    ("out", "words"),
+    [
+        ("", run.NO_REPORT),
+        ("[]", run.NO_REPORT),
+        ('{"runs": [{"source": "a", "raw": 1}], "skipped": []}', run.NO_REPORT),
+        ('{"runs": [], "skipped": []}', run.NOTHING_CHECKED),
+        ('{"runs": [{"source": "a", "raw": {"verdicts": []}}], "skipped": []}', "no claim"),
+        (
+            '{"runs": [{"source": "a", "raw": {"verdicts": [{"verdict": "supported"}]}}, '
+            '{"source": "b", "raw": {"verdicts": []}}], "skipped": []}',
+            run.NOTHING_CHECKED,
+        ),
+        ('{"runs": [], "skipped": ["' + KEY + '"]}', run.KEY_IN_REPORT),
+    ],
+)
+def test_a_zero_exit_without_a_checked_claim_never_passes(
+    monkeypatch, tmp_path, capsys, out, words
+):
+    code, text = _main(monkeypatch, tmp_path, 0, out)
+    assert code == 1 and words in text
+    assert KEY not in text + capsys.readouterr().out
+    if KEY in out:
+        assert not (tmp_path / "orinyx-report.json").exists()
+
+
+@pytest.mark.parametrize("cli_code", [2, 3])
+def test_an_unchecked_record_is_an_error_beside_a_flag_or_an_abstain(
+    monkeypatch, tmp_path, cli_code
+):
+    """The documented exception lets exit 3 through, so 3 must mean every record was checked."""
+    row = {2: "contradicted", 3: "abstain"}[cli_code]
+    runs = [
+        {"source": "a#0", "raw": {"verdicts": [{"rawText": "a 1 mg", "verdict": row}]}},
+        {"source": "b#0", "raw": {"verdicts": []}},
+    ]
+    code, text = _main(monkeypatch, tmp_path, cli_code, json.dumps({"runs": runs, "skipped": []}))
+    assert code == 1 and run.NOTHING_CHECKED in text
+    assert "b\\#0: no claim was checked." in text
+    assert ("| FLAGGED |" in text) == (cli_code == 2)  # what was found is still shown
+
+
+def test_files_that_share_a_name_are_named_in_the_summary(step):
+    for folder in ("case-a", "case-b"):
+        (step.checkout / folder).mkdir()
+        (step.checkout / folder / "trace.txt").write_text(CLEAN + "\n")
+    (step.checkout / "other.txt").write_text(CLEAN + "\n")
+    done = step("case-a\ncase-b\nother.txt")
+    assert done.code == 0
+    assert (
+        "2 files are named trace.txt, so a row does not say which one it is from." in done.summary
+    )
+    assert "named other.txt" not in done.summary
+
+
+# --- the stub ------------------------------------------------------------------------------
+
+
+def test_the_stub_answers_only_its_own_orders_and_names_itself():
+    status, body = stub_api.answer(["metformin 500 mg by mouth daily"])
+    assert status == 422 and "error" in body
+    for order in stub_api.ANSWERS:
+        _, body = stub_api.answer([order])
+        flagged = [r for r in body["verdicts"] if r["verdict"] != "supported"]
+        assert all(r["explanation"].startswith("Stub answer:") for r in body["verdicts"]), flagged
+
+
+def test_the_first_run_samples_are_orders_the_stub_answers():
+    for name in ("clean", "planted", "abstain"):
+        text = (ROOT / "examples" / "first-run" / f"{name}.txt").read_text(encoding="utf-8")
+        assert text.strip() in stub_api.ANSWERS

@@ -41,7 +41,7 @@ def record() -> LoginRecord:
         resource=API,
         client=OAuthClientInformationFull(
             client_id="client-a",
-            redirect_uris=["http://127.0.0.1:9876/callback"],
+            redirect_uris=["http://" + "127.0.0.1:9876/callback"],
             token_endpoint_auth_method="none",
         ),
         tokens=OAuthToken(

@@ -6,15 +6,16 @@
 
 It launches `python -m orinyx_mcp` over stdio with the Arena tools on, then:
 
-1. lists the tools and requires the five Arena tools;
+1. lists the tools and requires the seven Arena tools;
 2. starts EGH-001 with context `source` and requires a battle id, an attempt id and a
    spectator URL on ORINYX_ARENA_URL;
 3. reads the battle back through the MCP tool;
 4. submits one structured answer and reads the receipt status;
-5. reads the battle's events over REST with the same key and requires strictly increasing
-   sequence numbers that start at the battle's creation;
-6. with `--outsider-key-env`, requires the same battle to be a 404 for a key of another
-   organization (or one off the tester list);
+5. reads the battle's events through the MCP tool, requires sequence numbers that run from 1
+   without a gap, resumes from the middle and requires the rest (plus any event added since),
+   and requires the battle in the MCP battle list;
+6. with `--outsider-key-env`, requires the same battle and its events to be a 404 for a key of
+   another organization (or one off the tester list);
 7. with `--db-url`, requires the battle row to exist and the clinical tables
    (`verdicts`, `verification_runs`) to be unchanged by the whole check.
 
@@ -37,7 +38,9 @@ ARENA_TOOLS = {
     "submit_arena_answer",
     "start_arena_rematch",
     "get_arena_battle",
+    "get_arena_battle_events",
     "get_arena_report",
+    "list_arena_battles",
 }
 ANSWER = {
     "assessment": "uncertain",
@@ -54,6 +57,16 @@ def _failed(result) -> bool:
 
 def _text(result) -> str:
     return "\n".join(getattr(part, "text", "") for part in result.content)
+
+
+def _resumes(first: list[dict], middle: int, resumed: list[dict]) -> bool:
+    """The resumed read repeats the first read's tail. Events added between the two reads may
+    follow it, numbered on without a gap."""
+    rest = first[middle:]
+    sequences = [event["sequence"] for event in resumed]
+    return resumed[: len(rest)] == rest and sequences == list(
+        range(middle + 1, middle + 1 + len(resumed))
+    )
 
 
 def _counts(db_url: str) -> dict[str, int]:
@@ -77,7 +90,6 @@ async def check(outsider_key_env: str | None, db_url: str | None) -> int:
     from mcp.client.stdio import stdio_client
 
     api_url = os.environ["ORINYX_API_URL"].rstrip("/")
-    api_key = os.environ["ORINYX_API_KEY"]
     arena_url = os.environ["ORINYX_ARENA_URL"].rstrip("/")
     env = dict(os.environ, ORINYX_ARENA_ENABLED="true")
     params = StdioServerParameters(command=sys.executable, args=["-m", "orinyx_mcp"], env=env)
@@ -137,26 +149,41 @@ async def check(outsider_key_env: str | None, db_url: str | None) -> int:
             f"status {receipt.get('status')}" if receipt else _text(answered)[:200],
         )
 
-    headers = {"Authorization": f"Bearer {api_key}"}
-    with httpx.Client(base_url=api_url, timeout=15) as http:
-        events = http.get(f"/v1/arena/battles/{battle_id}/events", headers=headers)
-        body = events.json() if events.status_code == 200 else {}
-        rows = body.get("data", body.get("events", [])) if isinstance(body, dict) else body
-        seqs = [row.get("seq", row.get("sequence")) for row in rows]
-        kinds = [row.get("type", row.get("kind")) for row in rows]
+        events = await session.call_tool("get_arena_battle_events", {"battle_id": battle_id})
+        rows = [] if _failed(events) else json.loads(_text(events))["events"]
+        sequences = [row["sequence"] for row in rows]
         step(
             "5 events in sequence",
-            events.status_code == 200 and bool(seqs) and seqs == sorted(set(seqs)),
-            f"{events.status_code} {list(zip(seqs, kinds, strict=False))}",
+            bool(rows) and sequences == list(range(1, len(rows) + 1)),
+            str([(row["sequence"], row["type"]) for row in rows]) if rows else _text(events)[:200],
         )
-        if outsider_key_env:
-            other = {"Authorization": f"Bearer {os.environ[outsider_key_env]}"}
-            refused = http.get(f"/v1/arena/battles/{battle_id}", headers=other)
-            step(
-                "6 other org or off-list key refused",
-                refused.status_code == 404,
-                str(refused.status_code),
-            )
+        middle = len(rows) // 2
+        resumed = await session.call_tool(
+            "get_arena_battle_events", {"battle_id": battle_id, "after": middle}
+        )
+        step(
+            "5 events resume from a cursor",
+            not _failed(resumed) and _resumes(rows, middle, json.loads(_text(resumed))["events"]),
+            f"after {middle}",
+        )
+        listed = await session.call_tool("list_arena_battles", {})
+        battles = [] if _failed(listed) else json.loads(_text(listed))["data"]
+        step(
+            "5 battle listed",
+            battle_id in {row["battleId"] for row in battles},
+            f"{len(battles)} listed" if battles else _text(listed)[:200],
+        )
+
+    if outsider_key_env:
+        other = {"Authorization": f"Bearer {os.environ[outsider_key_env]}"}
+        with httpx.Client(base_url=api_url, timeout=15) as http:
+            for path in (f"/v1/arena/battles/{battle_id}", f"/v1/arena/battles/{battle_id}/events"):
+                refused = http.get(path, headers=other)
+                step(
+                    "6 other org or off-list key refused",
+                    refused.status_code == 404,
+                    f"{refused.status_code} {path.rsplit(battle_id, 1)[1] or '/'}",
+                )
 
     if db_url:
         step("7 battle row persisted", _battle_rows(db_url, battle_id) == 1)

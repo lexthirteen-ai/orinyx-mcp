@@ -15,6 +15,10 @@ def _with_run_id(text: str, run: dict) -> str:
     return f"{text}\n\nRun id: {run.get('runId', '')}"
 
 
+def run_text(run: dict, accuracy: dict | None = None) -> str:
+    return _with_run_id(render_run_table(run, accuracy), run)
+
+
 def verify_medications(
     client: OrinyxClient,
     *,
@@ -30,7 +34,7 @@ def verify_medications(
         tool_version=tool_version,
         check_interactions=check_interactions,
     )
-    return _with_run_id(render_run_table(result.raw), result.raw)
+    return run_text(result.raw)
 
 
 def verify_order_text(
@@ -41,16 +45,17 @@ def verify_order_text(
     tool_version: str | None = None,
     check_interactions: bool = False,
 ) -> str:
-    """Verify free-text orders: Orinyx splits each into its dose, route and frequency
-    claims (deterministically, no model), so an unreadable part never hides a checkable
-    one; one table row per claim."""
+    """Verify medication identity, dose, route and frequency for free-text orders.
+
+    Orinyx returns one row per claim, so an unreadable part never hides a checkable one.
+    """
     result = client.verify_orders(
         orders,
         tool_name=tool_name,
         tool_version=tool_version,
         check_interactions=check_interactions,
     )
-    return _with_run_id(render_run_table(result.raw), result.raw)
+    return run_text(result.raw)
 
 
 def _accuracy_or_none(client: OrinyxClient, run_id: str) -> dict | None:
@@ -63,7 +68,7 @@ def _accuracy_or_none(client: OrinyxClient, run_id: str) -> dict | None:
 def get_verification(client: OrinyxClient, *, run_id: str) -> str:
     """A saved run as a table, with its accuracy block when a physician review exists."""
     result = client.get_run(run_id)
-    return _with_run_id(render_run_table(result.raw, _accuracy_or_none(client, run_id)), result.raw)
+    return run_text(result.raw, _accuracy_or_none(client, run_id))
 
 
 def get_accuracy(client: OrinyxClient, *, run_id: str) -> str:
