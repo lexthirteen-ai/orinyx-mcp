@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cited sources</title>
+<style>
+  :root { color-scheme: light dark; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; color: var(--color-text-primary, light-dark(#17171c, #f6f5f1));
+    font: 0.875rem/1.5 var(--font-sans, system-ui, sans-serif); overflow-wrap: anywhere;
+  }
+  section { padding: 0.75rem; }
+  h1 { margin: 0; font-size: 1em; }
+  ul { margin: 0.35rem 0 0; padding-inline-start: 1.25rem; }
+  li + li { margin-block-start: 0.35rem; }
+  a { color: var(--color-text-info, light-dark(#0d5c78, #66cdf0)); }
+  small { display: block; color: var(--color-text-secondary, light-dark(#55545c, #bebdc7)); }
+</style>
+</head>
+<body>
+<section hidden aria-labelledby="heading">
+  <h1 id="heading">Cited sources</h1>
+  <ul></ul>
+</section>
+<script id="reader">
+// What the card lists: the citations attached to the run's verdicts, in the API's order.
+const SourcesReader = (() => {
+  const PARTS = ["source", "section", "sourceId", "url"];
+  const text = (value) => typeof value === "string" && value.trim() !== "";
+
+  function link(value) {
+    try {
+      return /^https:\/\//i.test(value) && new URL(value).protocol === "https:" ? value : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The table beside the card marks a citation with a missing part INCOMPLETE, so the card
+      leaves it out rather than show it as a source. A chat app that cannot open links may
+      also block new tabs, so there the address is shown as text to copy, never a dead link. */
+  function citations(result, canOpenLinks) {
+    const verdicts = result?.isError ? null : result?.structuredContent?.verdicts;
+    return (Array.isArray(verdicts) ? verdicts : []).map((verdict) => verdict?.citation)
+      .filter((citation) => PARTS.every((part) => text(citation?.[part])))
+      .map(({ source, section, sourceId, citation, url }) => ({
+        title: text(citation) ? citation : source,
+        details: [text(citation) && source, section, `id ${sourceId}`].filter(Boolean).join(" · "),
+        [canOpenLinks ? "link" : "address"]: link(url),
+      }));
+  }
+  return { citations };
+})();
+</script>
+<script id="screen">
+(() => {
+  const section = document.querySelector("section");
+  const list = section.querySelector("ul");
+  let connected = false, openLinks = false, requestId = 1;
+  const post = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  const make = (tag, words) => {
+    const node = document.createElement(tag);
+    node.textContent = words; // always text, never markup
+    return node;
+  };
+
+  function item({ title, details, link, address }) {
+    const row = document.createElement("li");
+    const name = make(link ? "a" : "span", title);
+    if (link) {
+      Object.assign(name, { href: link, target: "_blank", rel: "noopener noreferrer" });
+      name.addEventListener("click", (event) => {
+        event.preventDefault();
+        post({ id: ++requestId, method: "ui/open-link", params: { url: link } });
+      });
+    }
+    row.append(name, make("small", details));
+    if (address) row.append(make("small", address));
+    return row;
+  }
+
+  function theme(context) {
+    const root = document.documentElement;
+    if (context?.theme === "light" || context?.theme === "dark") root.style.colorScheme = context.theme;
+    for (const [name, value] of Object.entries(context?.styles?.variables ?? {})) {
+      if (name.startsWith("--") && typeof value === "string") root.style.setProperty(name, value);
+    }
+  }
+
+  const sizes = new ResizeObserver(() => post({ method: "ui/notifications/size-changed",
+    params: { width: Math.ceil(document.documentElement.scrollWidth),
+      height: Math.ceil(document.body.getBoundingClientRect().height) } }));
+
+  window.addEventListener("message", ({ source, data: message }) => {
+    if (source !== window.parent || message?.jsonrpc !== "2.0") return;
+    if (message.method === "ping") {
+      post({ id: message.id, result: {} });
+    } else if (message.method === "ui/resource-teardown") {
+      sizes.disconnect();
+      post({ id: message.id, result: {} });
+    } else if (!connected) {
+      if (message.id !== 1 || !message.result) return;
+      connected = true;
+      openLinks = Boolean(message.result.hostCapabilities?.openLinks);
+      theme(message.result.hostContext);
+      post({ method: "ui/notifications/initialized" });
+      sizes.observe(document.body);
+    } else if (message.method === "ui/notifications/tool-result") {
+      list.replaceChildren(...SourcesReader.citations(message.params, openLinks).map(item));
+      section.hidden = list.childElementCount === 0;
+    } else if (message.method === "ui/notifications/host-context-changed") {
+      theme(message.params);
+    }
+  });
+
+  if (window.parent !== window) {
+    post({ id: requestId, method: "ui/initialize", params: {
+      appInfo: { name: "Orinyx cited sources", version: "1.0.0" },
+      appCapabilities: {}, protocolVersion: "2026-01-26" } });
+  }
+})();
+</script>
+</body>
+</html>

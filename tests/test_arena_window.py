@@ -71,6 +71,7 @@ async def test_one_tool_opens_the_window_and_the_window_may_reach_no_network(are
     async with _server(lambda _: pytest.fail("listing reached the API")) as client:
         tools = (await client.list_tools()).tools
         linked = [tool for tool in tools if (tool.meta or {}).get("ui")]
+        linked = [tool for tool in linked if tool.meta["ui"]["resourceUri"] == URI]
         assert [tool.name for tool in linked] == ["watch_arena_battle"]
         assert linked[0].meta["ui"] == {"resourceUri": URI}
         assert linked[0].description.startswith(NOT_FOR_CLINICAL_USE)
