@@ -16,6 +16,9 @@ All notable changes to this project are recorded here. The format is based on
   the claims whose verdict changed since, after any change of the evaluator's own versions. It
   never changes the exit code. See
   [Compare with a baseline](docs/QUICKSTART.md#compare-with-a-baseline).
+- Chat apps that support MCP Apps can show a **Cited sources** card beside the results of
+  `verify_order_text`, `verify_medications` and `get_verification`, listing the sources that run
+  cited. The results themselves are unchanged.
 
 ### Changed
 
