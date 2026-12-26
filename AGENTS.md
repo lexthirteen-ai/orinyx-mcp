@@ -12,6 +12,8 @@ the same rules.
    (`tests/test_client.py::test_nothing_in_the_package_imports_the_engine`).
 2. **Local logic lives in one place:** the pre-flight identifier screen of `observe` and
    `verify` (`orinyx_mcp/screen.py`). It decides only whether text may be sent, never a verdict.
+   Outside the package, the GitHub Action (`action/`) reads a repository's own policy file against
+   the counts of a finished check. It can only make the step stricter, never change a verdict.
 3. **Configuration and credentials come from the environment** (`ORINYX_API_URL`,
    `ORINYX_API_KEY` and the server's settings (`ORINYX_*`, `MCP_PUBLIC_URL`, `PORT`,
    `TRUST_PROXY_*`, `TRUSTED_CLIENT_IP_HEADER`, `DOWNSTREAM_MCP_*`)) or, for local CLI and
@@ -30,7 +32,7 @@ the same rules.
    - **`--json`** prints the API's response unchanged (`observe --json` lists each run's
      unchanged response).
    - **Exit codes:** 0 clean, 1 error or usage error, 2 flagged or unreadable, 3 not verified.
-     A usage error is never 2.
+     A usage error is never 2. The GitHub Action alone adds 4: blocked by the policy file.
    - **Tool surfaces:** tool names, input schemas, verdict words and severities.
 6. **Synthetic data only.** Never put real patient records, names, dates or record numbers in
    code, tests, fixtures, examples, issues, pull requests or pasted logs.

@@ -150,3 +150,33 @@ jobs:
         env:
           CODE: ${{ steps.clean.outputs.exit-code }}
         run: test "$CODE" = 0
+
+      - name: Write a policy file
+        run: |
+          printf 'fail_on:\n  claims_under: 2\n' > "$RUNNER_TEMP/policy.yml"
+
+      # Expected to fail: one claim is checked, and this policy file asks for two.
+      - name: The clean sample with a policy file and a baseline
+        id: policy
+        continue-on-error: true
+        uses: ./
+        with:
+          path: examples/first-run/clean.txt
+          policy: ${{ runner.temp }}/policy.yml
+          baseline: ${{ steps.flagged.outputs.report }}
+          api-url: ${{ env.STUB_URL }}
+          api-key: stub-key-not-a-secret
+          artifact-name: orinyx-report-policy
+
+      - name: It failed the step with exit code 4 and compared the reports
+        env:
+          OUTCOME: ${{ steps.policy.outcome }}
+          CODE: ${{ steps.policy.outputs.exit-code }}
+          POLICY: ${{ steps.policy.outputs.policy }}
+          SUMMARY: ${{ steps.policy.outputs.summary }}
+        run: |
+          test "$OUTCOME" = failure
+          test "$CODE" = 4
+          test "$POLICY" = block
+          grep -F 'Policy: block' "$SUMMARY"
+          grep -iF 'baseline' "$SUMMARY"

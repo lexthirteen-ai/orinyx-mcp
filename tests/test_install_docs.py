@@ -396,6 +396,7 @@ def test_troubleshooting_exists_and_is_linked_from_installation():
             "ENOENT",
             "A run is refused before sending",
             "Exit code 3 in CI",
+            "Exit code 4 from the GitHub Action",
         ),
         strict=True,
     ):
