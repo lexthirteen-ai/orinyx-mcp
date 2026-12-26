@@ -44,6 +44,7 @@ a key are **not available yet**.
 | Claude Desktop: `spawn <command> ENOENT` (for example `spawn python ENOENT`) | Claude Desktop's `PATH` does not have that command | Give the `orinyx-mcp` command of your from-source install's virtualenv by absolute path, with `stdio` as its argument, as in the README: `/absolute/path/to/orinyx-mcp/.venv/bin/orinyx-mcp` with `"args": ["stdio"]` |
 | A run is refused before sending | `orinyx observe` or `orinyx verify` found something that looks like an identifier | Synthetic data only: remove it. The message names the pattern, never the text |
 | Exit code 3 in CI | At least one claim abstained | Abstain means unchecked, not safe. Decide your policy, as in the [CI recipe](QUICKSTART.md#ci-recipe) |
+| Exit code 4 from the GitHub Action | Nothing was flagged, but the run breaks a rule of your policy file | The summary shows which rule, its limit and what was found. See [Release policy file](QUICKSTART.md#release-policy-file) |
 
 Never commit a client config file that holds a key, such as `claude_desktop_config.json`,
 `.cursor/mcp.json` or a project `.mcp.json`. Never put a real key, or real patient data, in a

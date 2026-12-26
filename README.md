@@ -27,7 +27,7 @@ and read a [captured synthetic result](https://github.com/lexthirteen-ai/orinyx-
 For a live check, sign in to the hosted connector or use [CLI login](#cli-login) on your computer.
 Self-serve API keys and the CLI or CI workflows that need a new key are **not available yet**.
 
-**Latest release: [0.1.11](https://github.com/lexthirteen-ai/orinyx-mcp/releases/tag/v0.1.11)**, on PyPI.
+**Latest release: [0.1.12](https://github.com/lexthirteen-ai/orinyx-mcp/releases/tag/v0.1.12)**, on PyPI.
 
 **Your first verification**
 
@@ -1062,13 +1062,14 @@ report, and fails the job on any exit code but 0:
 
 ```yaml
 - name: Check the agent's medication orders with Orinyx
-  uses: lexthirteen-ai/orinyx-mcp@v0.1.11
+  uses: lexthirteen-ai/orinyx-mcp@v0.1.12
   with:
     path: out/
     api-key: ${{ secrets.ORINYX_API_KEY }}
 ```
 
-Inputs, permissions and what a green check means are in
+It can also hold a run to your team's own release policy file, and list the claims whose verdict
+changed since an earlier report. Inputs, permissions and what a green check means are in
 [docs/QUICKSTART.md](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/docs/QUICKSTART.md#ci-recipe).
 Keep the key in a repository secret, as above. **Never commit a client config file that holds
 a key**, such as `claude_desktop_config.json`, `.cursor/mcp.json` or a project `.mcp.json`.
