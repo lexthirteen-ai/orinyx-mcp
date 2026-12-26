@@ -478,6 +478,11 @@ Self-serve keys for CLI and CI are **not available yet**.
 | `finish_exam` | product | close and score the sitting |
 | `get_exam_report` | product | the scored report |
 
+Chat apps that support MCP Apps can show a **Cited sources** card beside the text from
+`verify_order_text`, `verify_medications` and `get_verification`. The card lists the citations
+attached to that run's verdicts, in the order they were returned, with a link to each source.
+It adds nothing to the result: a citation the table marks incomplete is not listed.
+
 ### Account types
 
 What a credential can reach is fixed by its account type, enforced by the API:

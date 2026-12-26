@@ -289,8 +289,11 @@ def build_server(
     gateway: Gateway | None = None,
     **server_options: Any,
 ):
+    from mcp.server.apps import Apps
     from mcp.server.mcpserver import MCPServer
     from mcp.types import BlobResourceContents, CallToolResult, EmbeddedResource, TextContent
+
+    from orinyx_mcp.sources_card import SOURCES_META, add_sources_card
 
     server_class = MCPServer
     instructions = INSTRUCTIONS
@@ -305,20 +308,19 @@ def build_server(
     handlers, level = list(root.handlers), root.level
     # The icons go to the constructor (the gateway subclass inherits it).
     server_options.setdefault("icons", server_icons())
+    # Extensions are fixed when the server is built, and it takes one Apps extension only:
+    # every card and window this server offers goes on the same one.
+    extensions = list(server_options.get("extensions") or ())
+    apps = next((item for item in extensions if isinstance(item, Apps)), None)
+    if apps is None:
+        apps = Apps()
+        extensions.append(apps)
+    add_sources_card(apps)
     if os.environ.get("ORINYX_ARENA_ENABLED") == "true":
-        from mcp.server.apps import Apps
-
         from orinyx_mcp.arena_window import add_arena_window
 
-        # Extensions are fixed when the server is built, and it takes one Apps extension only:
-        # every window this server offers goes on the same one.
-        extensions = list(server_options.get("extensions") or ())
-        apps = next((item for item in extensions if isinstance(item, Apps)), None)
-        if apps is None:
-            apps = Apps()
-            extensions.append(apps)
         add_arena_window(apps)
-        server_options["extensions"] = extensions
+    server_options["extensions"] = extensions
     try:
         server = server_class("orinyx", instructions=instructions, **server_options)
     finally:
@@ -351,10 +353,12 @@ def build_server(
                 ],
             )
         return CallToolResult(
-            content=[TextContent(type="text", text=table)], structured_content=run
+            content=[TextContent(type="text", text=table)],
+            structured_content=run,
+            _meta=SOURCES_META,
         )
 
-    @server.tool()
+    @server.tool(meta=SOURCES_META)
     def verify_medications(
         claims: list[dict[str, Any]],
         tool_name: str | None = None,
@@ -384,7 +388,7 @@ def build_server(
             )
             return verification_output(result.raw)
 
-    @server.tool()
+    @server.tool(meta=SOURCES_META)
     def verify_order_text(
         orders: list[str],
         tool_name: str | None = None,
@@ -407,7 +411,7 @@ def build_server(
             )
             return verification_output(result.raw)
 
-    @server.tool()
+    @server.tool(meta=SOURCES_META)
     def get_verification(run_id: str) -> VerificationOutput:
         """Read a saved verification run (and its physician-review accuracy, if any).
         Each row names the check that produced it (beta)."""
