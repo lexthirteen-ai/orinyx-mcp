@@ -318,9 +318,26 @@ def build_server(
     VerificationOutput = Annotated[CallToolResult, VerificationResponse]
 
     def verification_output(run: dict, accuracy: dict | None = None) -> CallToolResult:
+        table = run_text(run, accuracy)
+        # JSON escapes can decode to lone surrogates, even in unmodeled keys.
+        # Catch them before the SDK's UTF-8 writer would tear down the session.
+        try:
+            json.dumps(run, ensure_ascii=False).encode("utf-8")
+        except UnicodeEncodeError:
+            return CallToolResult(
+                is_error=True,
+                content=[
+                    TextContent(
+                        type="text", text=table.encode("utf-8", "backslashreplace").decode()
+                    ),
+                    TextContent(
+                        type="text",
+                        text="Structured result unavailable: invalid Unicode in API response.",
+                    ),
+                ],
+            )
         return CallToolResult(
-            content=[TextContent(type="text", text=run_text(run, accuracy))],
-            structured_content=run,
+            content=[TextContent(type="text", text=table)], structured_content=run
         )
 
     @server.tool()
