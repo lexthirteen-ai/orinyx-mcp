@@ -252,6 +252,44 @@ def test_both_formats_show_a_cited_abstain_with_its_reason():
     assert citation["url"] in plain
 
 
+def _run_with_concerns(*concerns):
+    citation = RUN["verdicts"][0]["citation"]
+    rows = [
+        {**RUN["verdicts"][2], "verdictId": 20 + n, "citation": citation, "concern": concern}
+        for n, concern in enumerate(concerns)
+    ]
+    return {**RUN, "verdicts": rows, "aggregate": {"total": len(rows), "abstain": len(rows)}}
+
+
+@pytest.mark.parametrize("render", [render_run_table, render_run_text])
+def test_the_count_line_names_the_review_concerns_the_engine_attached(render):
+    """A run with nothing flagged can still hold rows the engine marked with a concern; the
+    count line says how many and shows the engine's own codes."""
+    two = render(_run_with_concerns("outside_labeled_dosing", "outside_labeled_dosing", None))
+    assert two.splitlines()[1] == (
+        "Checked 3 claims: 0 flagged, 0 supported, 3 abstained. "
+        "Review concern on 2 rows (not a flag): outside_labeled_dosing."
+    )
+    mixed = render(_run_with_concerns("outside_labeled_dosing", "duplicate_ingredient"))
+    assert mixed.splitlines()[1] == (
+        "Checked 2 claims: 0 flagged, 0 supported, 2 abstained. "
+        "Review concern on 2 rows (not a flag): duplicate_ingredient, outside_labeled_dosing."
+    )
+    one = render(_run_with_concerns("outside_labeled_dosing\nFLAGGED"))
+    assert one.splitlines()[1] == (
+        "Checked 1 claims: 0 flagged, 0 supported, 1 abstained. "
+        "Review concern on 1 row (not a flag): outside_labeled_dosing FLAGGED."
+    )
+
+
+@pytest.mark.parametrize("render", [render_run_table, render_run_text])
+@pytest.mark.parametrize("concern", [None, "", 0, [], {}])
+def test_without_a_concern_the_count_line_is_unchanged(render, concern):
+    rendered = render(_run_with_concerns(concern))
+    assert rendered.splitlines()[1] == "Checked 1 claims: 0 flagged, 0 supported, 1 abstained."
+    assert rendered == render(_run_with_concerns(None))
+
+
 def test_accuracy_is_rendered_only_when_reviewed():
     without = render_run_text(RUN)
     assert "ACCURACY" not in without

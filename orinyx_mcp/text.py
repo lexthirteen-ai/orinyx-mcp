@@ -209,12 +209,21 @@ def _sorted(run: Mapping) -> tuple[list[str], list, list, list, list]:
     )
     unread_note = f"{len(unreadable)} unreadable as written, " if unreadable else ""
     abstain_count = len(abstained)
+    # The engine's own concern codes, shown and never reworded. Added after the counts on the
+    # same line, and only when a row carries one, so a run without a concern prints as before.
+    concerns = [code for code in (_one_line(v.get("concern") or "") for v in verdicts) if code]
+    concern_note = (
+        f" Review concern on {len(concerns)} row{'' if len(concerns) == 1 else 's'} "
+        f"(not a flag): {', '.join(sorted(set(concerns)))}."
+        if concerns
+        else ""
+    )
     head = [
         header,
         f"{counted}: "
         f"{len(flags)} flagged, {unread_note}"
         f"{len(supported)} supported, "
-        f"{abstain_count} abstained.",
+        f"{abstain_count} abstained.{concern_note}",
     ]
     disagreements = aggregate_disagreements(counts, agg) if agg else []
     if disagreements:
