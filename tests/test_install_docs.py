@@ -422,9 +422,8 @@ def test_supported_environments_is_linked_and_states_facts_only():
     assert "(#supported-environments)" in _section(readme, "## Installation")
     section = _section(readme, "### Supported environments")
     for row in (
-        "| Python 3.11, 3.12 and 3.13 | tested in CI on Linux |",
-        "| Python 3.14 | used in development; not tested in CI |",
-        "| macOS | used in development; not tested in CI |",
+        "| Python 3.11, 3.12, 3.13 and 3.14 | tested in CI on Linux |",
+        "| macOS | clean install tested in CI on Python 3.12; used in development |",
         "| Windows | untested |",
         "| Transports | stdio (local) and Streamable HTTP (hosted) |",
     ):
@@ -435,7 +434,8 @@ def test_supported_environments_is_linked_and_states_facts_only():
 
 def test_the_ci_python_versions_match_the_supported_environments_row():
     workflow = _read(".github/workflows/ci.yml")
-    assert 'python-version: ["3.11", "3.12", "3.13"]' in workflow
+    assert 'python-version: ["3.11", "3.12", "3.13", "3.14"]' in workflow
+    assert "    name: install (macOS, Python 3.12)\n    runs-on: macos-latest\n" in workflow
 
 
 FIRST_RUN = ROOT / "examples" / "first-run"

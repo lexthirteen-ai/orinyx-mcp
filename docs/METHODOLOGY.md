@@ -71,7 +71,8 @@ whether a verdict is clinically right.
 - **False support is tracked against a ceiling of zero.** False support means a `supported`
   verdict on a claim that breaks the label. Any new false support stops the release.
 - **This repository's CI** runs lint, the full test suite and a clean install on Python 3.11,
-  3.12 and 3.13 ([ci.yml](../.github/workflows/ci.yml)).
+  3.12, 3.13 and 3.14 on Linux and on Python 3.12 on macOS
+  ([ci.yml](../.github/workflows/ci.yml)).
 - **What regression results are not:** passing them shows nothing has slipped. It is not
   evidence of accuracy.
 
