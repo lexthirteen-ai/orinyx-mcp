@@ -520,7 +520,10 @@ Sixteen tools and one prompt. Each usage example is the call as an MCP client se
 Verdicts: `supported`; `contradicted` (a flag, with a rule-derived severity of minor,
 moderate or major and a citation); `unreadable` (the order cannot be read as written: a drug
 name that is no drug, a unit that is no unit, a body site given as a route; a flag on the
-order, uncited because no label was consulted); `abstain` (not verified).
+order, uncited because no label was consulted); `abstain` (not verified). An `abstain` row
+can carry a review concern from the Orinyx API, such as `outside_labeled_dosing`: the count
+line then ends with `Review concern on N rows (not a flag):` and the concern codes, so
+`0 flagged` does not mean the order is clean.
 
 A claim is `{rawText, drug, claimType, structuredValue}`. `claimType` is one of
 `dose_range`, `route`, `frequency`, `indication`, `contraindication`, `interaction`,
