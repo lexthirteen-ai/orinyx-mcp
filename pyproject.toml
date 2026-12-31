@@ -7,7 +7,7 @@ name = "orinyx-mcp"
 dynamic = ["version"]
 description = "Orinyx MCP server, command-line tool and REST client: a client of the Orinyx medication-claim verification API."
 readme = "README.md"
-license = "Apache-2.0"
+license = "Apache-2.0 AND LicenseRef-MITNC-1.1"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "Orinyx Inc." }]

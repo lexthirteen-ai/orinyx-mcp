@@ -36,7 +36,7 @@ SOURCE_FILES = {
 def metadata(
     version: str = VERSION,
     metadata_version: str = "2.5",
-    license_expression: str | None = "Apache-2.0",
+    license_expression: str | None = "Apache-2.0 AND LicenseRef-MITNC-1.1",
     description: str = "A client.\n",
 ) -> bytes:
     lines = [f"Metadata-Version: {metadata_version}", "Name: orinyx-mcp", f"Version: {version}"]
@@ -349,13 +349,17 @@ def test_a_sdist_version_mismatch_fails(tmp_path, capsys):
 def test_a_missing_license_expression_fails(tmp_path, capsys):
     release = Release(tmp_path)
     release.wheel_files[f"{DIST_INFO}/METADATA"] = metadata(license_expression=None)
-    assert "lacks 'License-Expression: Apache-2.0'" in failing(release.write(), capsys)
+    assert "lacks 'License-Expression: Apache-2.0 AND LicenseRef-MITNC-1.1'" in failing(
+        release.write(), capsys
+    )
 
 
 def test_a_different_license_expression_fails(tmp_path, capsys):
     release = Release(tmp_path)
     release.wheel_files[f"{DIST_INFO}/METADATA"] = metadata(license_expression="MIT")
-    assert "lacks 'License-Expression: Apache-2.0'" in failing(release.write(), capsys)
+    assert "lacks 'License-Expression: Apache-2.0 AND LicenseRef-MITNC-1.1'" in failing(
+        release.write(), capsys
+    )
 
 
 @pytest.mark.parametrize("old", ["2.1", "2.3", "1.2", "x"])

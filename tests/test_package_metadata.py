@@ -108,7 +108,7 @@ def test_the_project_table():
         "Topic :: Software Development :: Testing",
     ]
     assert project["dynamic"] == ["version"]
-    assert project["license"] == "Apache-2.0"
+    assert project["license"] == "Apache-2.0 AND LicenseRef-MITNC-1.1"
 
 
 def test_the_six_project_urls_are_absolute():

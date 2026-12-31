@@ -11,14 +11,16 @@ no LLM in the verdict.
 
 > **Not for clinical use. Orinyx is a testing and evaluation tool that checks medication claims against cited FDA label text. It does not give medical advice, and its results must not be used for diagnosis, treatment or prescribing decisions. A "supported" result means one claim matches the cited label text, not that an order is safe or appropriate. Submit synthetic test data only, never real patient information.**
 
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/LICENSE)
+[![License: Apache-2.0 and MITNC-1.1](https://img.shields.io/badge/license-Apache--2.0%20and%20MITNC--1.1-blue.svg)](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/LICENSE)
 [![CI](https://github.com/lexthirteen-ai/orinyx-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/lexthirteen-ai/orinyx-mcp/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/pyproject.toml)
 
 > **Synthetic data only:** never send real patient records, names, dates or record numbers (claim
 > text is stored in the API's audit record).
 
-Apache-2.0. This repository is a **client** of the [Orinyx](https://orinyx.io) API: it holds no
+Source-available under two licenses that apply together, Apache-2.0 and MITNC-1.1 (see
+[License](#license)). This repository is a **client** of the [Orinyx](https://orinyx.io) API:
+it holds no
 rules, no reference data and no verdict logic, and every tool call is an ordinary REST request
 carrying your own credential. The one check it runs itself is a pre-flight refusal: `orinyx
 observe` and `orinyx verify` screen what they read for identifier-shaped text (the engine's own
@@ -1181,4 +1183,9 @@ dataset by NVIDIA Corporation, licensed under CC BY 4.0
 
 ## License
 
-Apache-2.0. See [LICENSE](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/LICENSE).
+This project is licensed under two licenses that apply together: the Apache License 2.0 and
+the MIT + No Capture License 1.1 (MITNC-1.1). You must comply with both; it is not a choice
+between them. MITNC-1.1 is a source-available license, not an OSI open source license: it
+grants no rights to an Excluded Party as that license defines one. Versions 0.1.13 and earlier
+were released under Apache-2.0 alone. See
+[LICENSE](https://github.com/lexthirteen-ai/orinyx-mcp/blob/main/LICENSE) for both texts.

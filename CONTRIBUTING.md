@@ -138,6 +138,7 @@ record.
 
 ## License
 
-This project is licensed under the [Apache License 2.0](LICENSE). Unless you explicitly state
-otherwise, any contribution you intentionally submit for inclusion in the project is licensed
-under the same terms (Apache-2.0, section 5), without any additional terms or conditions.
+This project is licensed under two licenses that apply together: the Apache License 2.0 and
+the MIT + No Capture License 1.1 (MITNC-1.1). Both texts are in [LICENSE](LICENSE). Unless you
+explicitly state otherwise, any contribution you intentionally submit for inclusion in the
+project is licensed under those same two licenses, without any additional terms or conditions.
