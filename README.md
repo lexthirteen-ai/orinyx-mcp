@@ -384,9 +384,8 @@ docker run --rm -p 8000:8000 \
 
 | Item | Status |
 |---|---|
-| Python 3.11, 3.12 and 3.13 | tested in CI on Linux |
-| Python 3.14 | used in development; not tested in CI |
-| macOS | used in development; not tested in CI |
+| Python 3.11, 3.12, 3.13 and 3.14 | tested in CI on Linux |
+| macOS | clean install tested in CI on Python 3.12; used in development |
 | Windows | untested |
 | Transports | stdio (local) and Streamable HTTP (hosted) |
 | Cursor CLI on macOS | hosted OAuth and synthetic verification smoke tested |
