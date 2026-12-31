@@ -12,7 +12,8 @@ release workflow: two-space indents, one key per line.
 - The install checks cover Python 3.11 to 3.14 on Linux and Python 3.12 on macOS, with the same
   steps, and none of them may fail quietly.
 - Dependabot looks at pip and GitHub Actions once a week, holds at most five open pull requests
-  for each, and nothing in the repository merges a pull request by itself.
+  for each, leaves the file generated from the lock alone, and nothing in the repository merges
+  a pull request by itself.
 """
 
 import importlib.util
@@ -216,6 +217,41 @@ def test_the_entry_reader_sees_a_changed_value():
     changed = DEPENDABOT.replace('interval: "weekly"', 'interval: "daily"', 1)
     assert updates(changed)[0]["interval"] == "daily"
     assert len(updates(DEPENDABOT + '  - package-ecosystem: "docker"\n')) == 3
+
+
+def excluded_paths(text: str, ecosystem: str) -> list[str]:
+    """The `exclude-paths` list of one entry under `updates:`."""
+    entry = text.split(f'  - package-ecosystem: "{ecosystem}"\n', 1)[1].split("\n  - ", 1)[0]
+    block = re.search(r"^    exclude-paths:\n((?:      - .*\n?)+)", entry, re.M)
+    return re.findall(r'^      - "([^"]+)"$', block.group(1), re.M) if block else []
+
+
+def test_dependabot_leaves_the_file_generated_from_the_lock_alone():
+    """Dependabot's pip reader takes the `.txt` and `.in` requirements files in its directory and
+    in the directories directly under it. It does not read `requirements.lock`, so a pin it raised
+    in a file generated from the lock would no longer match the lock, and
+    `tests/test_action.py::test_the_hashed_requirements_are_the_locked_versions` would fail on
+    every such pull request."""
+    read = sorted(
+        path.relative_to(ROOT).as_posix()
+        for pattern in ("*.txt", "*.in", "*/*.txt", "*/*.in")
+        for path in ROOT.glob(pattern)
+        if "requirements" in path.name and not path.relative_to(ROOT).parts[0].startswith(".")
+    )
+    assert read == ["action/requirements.txt"]
+    assert "requirements.lock" in (ROOT / read[0]).read_text(encoding="utf-8").split("\n\n")[0]
+    assert excluded_paths(DEPENDABOT, "pip") == read
+    assert excluded_paths(DEPENDABOT, "github-actions") == []
+
+
+def test_the_exclusion_reader_sees_a_list_and_its_absence():
+    with_two = DEPENDABOT.replace(
+        '      - "action/requirements.txt"\n',
+        '      - "action/requirements.txt"\n      - "docs/**"\n',
+    )
+    assert excluded_paths(with_two, "pip") == ["action/requirements.txt", "docs/**"]
+    without = re.sub(r"    exclude-paths:\n(?:      - .*\n)+", "", DEPENDABOT)
+    assert excluded_paths(without, "pip") == []
 
 
 def test_nothing_in_the_repository_merges_a_pull_request_by_itself():

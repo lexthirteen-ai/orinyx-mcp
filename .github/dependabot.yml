@@ -4,8 +4,10 @@
 # What each entry reads:
 #   github-actions  the workflows in .github/workflows and action.yml (the SHA-pinned actions)
 #   pip             pyproject.toml only. Dependabot's pip reader takes requirements files that
-#                   end in .txt or .in, so it does not read requirements.lock or
-#                   requirements-release.lock. CI audits requirements.lock with pip-audit.
+#                   end in .txt or .in, here and one directory down, so it does not read
+#                   requirements.lock or requirements-release.lock. action/requirements.txt is
+#                   generated from requirements.lock and is excluded: a pin raised there alone
+#                   would no longer match the lock. CI audits requirements.lock with pip-audit.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -15,6 +17,8 @@ updates:
     open-pull-requests-limit: 5
   - package-ecosystem: "pip"
     directory: "/"
+    exclude-paths:
+      - "action/requirements.txt"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
