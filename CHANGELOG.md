@@ -3,6 +3,16 @@
 All notable changes to this project are recorded here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- **License.** From the next version, orinyx-mcp is licensed under the Apache License 2.0 and the
+  MIT + No Capture License 1.1 (MITNC-1.1) together: you must comply with both. MITNC-1.1 is
+  source-available, not an OSI open source license. Versions 0.1.13 and earlier stay under
+  Apache-2.0 alone. The package's license field is now `Apache-2.0 AND LicenseRef-MITNC-1.1`, and
+  both texts are in `LICENSE`.
+
 ## [0.1.13] - 2026-12-26
 
 The first package with the changes listed under 0.1.12, which was tagged but not published to PyPI:

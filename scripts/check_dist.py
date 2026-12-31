@@ -46,8 +46,8 @@ Checks, in addition to the exact member sets:
   byte-for-byte the file at the same path in that tree (generated metadata is exempt), and
   the wheel's version equals `__version__` in that tree;
 * the wheel's METADATA has `Metadata-Version` 2.4 or later and `License-Expression:
-  Apache-2.0`; with `--require-marker`, its description also holds the Registry `mcp-name`
-  marker line.
+  Apache-2.0 AND LicenseRef-MITNC-1.1`; with `--require-marker`, its description also holds
+  the Registry `mcp-name` marker line.
 
 The script reads the archives as data and never extracts them. It takes no credential.
 """
@@ -73,7 +73,7 @@ PATH_DENY = (
 PATH_DENY_SUFFIX = (".pem",)
 CREDENTIAL = re.compile(rb"ork_(?:live|test|oat|ort)_[A-Za-z0-9_-]{8,}")
 MARKER = "mcp-name: io.github.lexthirteen-ai/orinyx-mcp"
-LICENSE_EXPRESSION = "Apache-2.0"
+LICENSE_EXPRESSION = "Apache-2.0 AND LicenseRef-MITNC-1.1"
 MIN_METADATA_VERSION = (2, 4)
 PACKAGE = "orinyx_mcp"
 WHEEL_TAG = "py3-none-any"
